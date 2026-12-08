@@ -216,7 +216,11 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
   const printableContainerRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
-  const totalFoodCost = booking.chefUsageLogged && booking.foodCostActualTotal !== undefined
+  const totalFoodCost = !booking.hasFoodFromHotel
+    ? 0
+    : booking.chefPartyEntries && booking.chefPartyEntries.length > 0
+    ? booking.chefPartyEntries.reduce((sum, entry) => sum + (entry.calculatedCostAED || 0), 0)
+    : booking.chefUsageLogged && booking.foodCostActualTotal !== undefined
     ? booking.foodCostActualTotal
     : dishCostBreakdowns.reduce((sum, d) => sum + d.totalDishCostForParty, 0);
 
@@ -1607,10 +1611,14 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                   <tfoot className="bg-slate-50 font-bold border-t border-slate-300 text-xs">
                     <tr>
                       <td colSpan={3} className="py-2 px-3 text-slate-800 uppercase font-bold text-[11px]">
-                        Total Direct Cooked Food Cost (Raw Ingredients + Kitchen Labor):
+                        {booking.hasFoodFromHotel
+                          ? 'Total Food Costing (Actual Kitchen Ingredients):'
+                          : 'Hall Only — No Food Costing Required:'}
                       </td>
                       <td colSpan={3} className="py-2 px-3 text-right font-mono font-black text-[#236B50] text-sm">
-                        {formatCurrency(totalFoodCost)} ({guests > 0 ? formatCurrency(totalFoodCost / guests) : '0.00 AED'} / person)
+                        {booking.hasFoodFromHotel
+                          ? `${formatCurrency(totalFoodCost)} (${guests > 0 ? formatCurrency(totalFoodCost / guests) : '0.00 AED'} / person)`
+                          : 'Hall Only (0.00 AED)'}
                       </td>
                     </tr>
                   </tfoot>

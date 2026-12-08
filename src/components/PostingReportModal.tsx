@@ -41,15 +41,36 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
   const entries = booking.chefPartyEntries || [];
   const guests = booking.guestCount || 0;
   const foodPricePerGuest = booking.foodPricePerGuestCharged || 0;
-  const billedFoodRevenue = booking.hasFoodFromHotel ? foodPricePerGuest * guests : 0;
-  
-  const rawIngredientsCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
-  const laborAndUtilitiesCost = booking.hasFoodFromHotel ? guests * 4.20 : 0;
-  const totalDirectFoodCost = booking.foodCostActualTotal || (rawIngredientsCost + laborAndUtilitiesCost);
+  const hasFood = Boolean(booking.hasFoodFromHotel);
+  const billedFoodRevenue = hasFood ? foodPricePerGuest * guests : 0;
+  const rawIngredientsCost = hasFood
+    ? entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0)
+    : 0;
+  const totalDirectFoodCost = hasFood
+    ? (entries.length > 0 ? rawIngredientsCost : (booking.foodCostActualTotal || 0))
+    : 0;
+
   const hallHours = booking.bookingHours || 0;
   const hallRate = booking.hallCostPerHour && booking.hallCostPerHour > 0 ? booking.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
   const hallFixedCost = calculateHallFixedCost(booking.bookingHours, booking.hallDirectCost, hallRate);
-  const totalCombinedPostingCost = totalDirectFoodCost + hallFixedCost;
+
+  const beverageCost = booking.beverageCostTotal || 0;
+  const decorAndAVCost = booking.decorAndAVCost || 0;
+  const staffingCost = booking.staffingCost || 0;
+  const otherCostLines = [
+    ...(beverageCost > 0
+      ? [{ code: '5041', creditCode: '2031', label: 'Other Cost — Beverage Cost', dept: 'Beverage / Bar', amount: beverageCost }]
+      : []),
+    ...(decorAndAVCost > 0
+      ? [{ code: '5042', creditCode: '2032', label: 'Other Cost — Decor & AV Cost', dept: 'Events / AV', amount: decorAndAVCost }]
+      : []),
+    ...(staffingCost > 0
+      ? [{ code: '5043', creditCode: '2033', label: 'Other Cost — Staffing Cost', dept: 'Banquet Ops', amount: staffingCost }]
+      : []),
+  ];
+  const otherCostsTotal = otherCostLines.reduce((sum, item) => sum + item.amount, 0);
+
+  const totalCombinedPostingCost = totalDirectFoodCost + hallFixedCost + otherCostsTotal;
   const grossProfit = billedFoodRevenue - totalDirectFoodCost;
   const foodCostPercent = billedFoodRevenue > 0 ? (totalDirectFoodCost / billedFoodRevenue) * 100 : 0;
   const marginPercent = billedFoodRevenue > 0 ? (grossProfit / billedFoodRevenue) * 100 : 0;
@@ -61,7 +82,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
 
   const handleExportCSV = () => {
     const csvRows = [
-      ['CRYSTAL PLAZA HOTEL - BANQUET FOOD COSTING GL POSTING REPORT'],
+      ['CRYSTAL PLAZA HOTEL - BANQUET COSTING GL POSTING REPORT'],
       ['Report Number', postingReportNum],
       ['Posting Reference', postingReportNum],
       ['GL Post Date', new Date(postingDate).toLocaleDateString('en-GB')],
@@ -70,30 +91,42 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
       ['Party Date', booking.eventDate],
       ['Guests Served', booking.guestCount.toString()],
       ['Hall / Section', `${booking.hallName} (${booking.hallSection})`],
-      ['F&B Supervisor', booking.fnbRepresentative || booking.partyEndedConfirmedBy || 'Francis D\'Souza'],
-      ['Chef Stamp Paper Serial', chefStampNum],
-      ['Chef Attestation By', booking.chefApprovedBy || 'Chef Karim Al-Mansoor'],
-      ['Chef Log Timestamp', new Date(chefLogDate).toLocaleString('en-GB')],
-      ['FIFO Costing By', booking.arunCostedBy || 'Arun Kumar'],
+      ['Booking Mode', hasFood ? 'With Hotel Food' : 'Hall Only (No Food Costing)'],
+      ['F&B Supervisor', booking.fnbRepresentative || booking.partyEndedConfirmedBy || 'F&B Supervisor'],
+      ...(hasFood
+        ? [
+            ['Chef Stamp Paper Serial', chefStampNum],
+            ['Chef Attestation By', booking.chefApprovedBy || 'Executive Chef'],
+            ['Chef Log Timestamp', new Date(chefLogDate).toLocaleString('en-GB')],
+          ]
+        : []),
+      ['FIFO Costing By', booking.arunCostedBy || 'Accounts Executive'],
       [],
-      ['#', 'Ingredient', 'Amount Used (Locked by Chef)', 'Unit Purchasing Price (AED)', 'Calculated Direct Cost (AED)', 'Price Source'],
-      ...entries.map((item, idx) => [
-        (idx + 1).toString(),
-        `"${item.ingredient.replace(/"/g, '""')}"`,
-        `"${item.amountUsed}"`,
-        (item.purchasingPriceAED || 0).toFixed(2),
-        (item.calculatedCostAED || 0).toFixed(2),
-        item.priceSource ? item.priceSource.replace('_', ' ') : 'Verified'
-      ]),
-      [],
-      ['Subtotal Raw Ingredients (AED)', '', '', '', rawIngredientsCost.toFixed(2)],
-      ['Kitchen Labor & Utilities (AED)', '', '', '', laborAndUtilitiesCost.toFixed(2)],
-      ['TOTAL DIRECT FOOD COST (AED)', '', '', '', totalDirectFoodCost.toFixed(2)],
-      ['Hall Fixed Costing (' + (hallHours > 0 ? `${hallHours} hrs x ${hallRate} AED/hr` : 'Standard Facility') + ')', '', '', '', hallFixedCost.toFixed(2)],
-      ['TOTAL POSTED DIRECT COST (FOOD + HALL) (AED)', '', '', '', totalCombinedPostingCost.toFixed(2)],
-      ['Billed Food Revenue (AED)', '', '', '', billedFoodRevenue.toFixed(2)],
-      ['Gross Food Profit Margin (AED)', '', '', '', grossProfit.toFixed(2)],
-      ['Food Cost %', '', '', '', `${foodCostPercent.toFixed(1)}%`],
+      ...(hasFood
+        ? [
+            ['#', 'Ingredient', 'Amount Used (Locked by Chef)', 'Unit Purchasing Price (AED)', 'Calculated Direct Cost (AED)', 'Price Source'],
+            ...entries.map((item, idx) => [
+              (idx + 1).toString(),
+              `"${item.ingredient.replace(/"/g, '""')}"`,
+              `"${item.amountUsed}"`,
+              (item.purchasingPriceAED || 0).toFixed(2),
+              (item.calculatedCostAED || 0).toFixed(2),
+              item.priceSource ? item.priceSource.replace('_', ' ') : 'Verified',
+            ]),
+            [],
+            ['Food Costing (AED)', '', '', '', totalDirectFoodCost.toFixed(2)],
+          ]
+        : [['Food Costing', '', '', '', 'Hall Only (No Food Costing)']]),
+      ['Banquet Hall Fixed Costing (' + (hallHours > 0 ? `${hallHours} hrs x ${hallRate} AED/hr` : `${hallRate} AED/hr Facility Overhead`) + ')', '', '', '', hallFixedCost.toFixed(2)],
+      ...otherCostLines.map(item => [item.label + ' (AED)', '', '', '', item.amount.toFixed(2)]),
+      ['TOTAL POSTED DIRECT COST (AED)', '', '', '', totalCombinedPostingCost.toFixed(2)],
+      ...(hasFood
+        ? [
+            ['Billed Food Revenue (AED)', '', '', '', billedFoodRevenue.toFixed(2)],
+            ['Gross Food Profit Margin (AED)', '', '', '', grossProfit.toFixed(2)],
+            ['Food Cost %', '', '', '', `${foodCostPercent.toFixed(1)}%`],
+          ]
+        : []),
     ];
 
     const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.map(e => e.join(',')).join('\n');
@@ -141,7 +174,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                 General Ledger Posting Report
               </span>
               <h2 className="text-lg font-black text-slate-900 mt-0.5">
-                Official Banquet Food Costing & Accounting Journal Entry
+                Official Banquet Costing &amp; Accounting Journal Entry
               </h2>
             </div>
           </div>
@@ -194,7 +227,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                 <span>Crystal Plaza Hotel & Banquets</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-                FOOD COSTING & ACCOUNTING POSTING VOUCHER
+                BANQUET COSTING &amp; ACCOUNTING POSTING VOUCHER
               </h1>
               <p className="text-xs text-slate-600 mt-0.5">
                 Sharjah, United Arab Emirates • TRN: 100234891200003 • Hospitality Cost Control Division
@@ -234,13 +267,13 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block text-[11px]">Guest Headcount:</span>
+              <span className="text-slate-500 block text-[11px]">Guest Headcount & Mode:</span>
               <strong className="text-[#236B50] font-black text-sm">{booking.guestCount} Guests</strong>
-              <span className="text-[10px] text-slate-500 block">Offer: {booking.hallOffer}</span>
+              <span className="text-[10px] text-slate-500 block">{hasFood ? 'With Hotel Food' : 'Hall Only (No Food)'}</span>
             </div>
           </div>
 
-          {/* Section 1: Itemized Ingredients & Amounts Stamped by Chef Karim */}
+          {/* Section 1: Food Costing (Only if With Hotel Food; otherwise Hall Only notice) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -248,109 +281,120 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                   <ChefHat className="w-3.5 h-3.5" />
                 </div>
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  1. Executive Chef Kitchen Usage Log (Stamped & Approved)
+                  1. Food Costing {hasFood ? '(Executive Chef Kitchen Usage Log)' : '— Hall Only'}
                 </h3>
               </div>
-              <span className="text-[11px] font-mono text-amber-900 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                Chef Stamp #{chefStampNum} • Logged: {new Date(chefLogDate).toLocaleString('en-GB')}
-              </span>
+              {hasFood && (
+                <span className="text-[11px] font-mono text-amber-900 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                  Chef Stamp #{chefStampNum} • Logged: {new Date(chefLogDate).toLocaleString('en-GB')}
+                </span>
+              )}
             </div>
 
-            <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3 w-8">#</th>
-                    <th className="py-2.5 px-3">Ingredient Used from Stocks</th>
-                    <th className="py-2.5 px-3 w-36">Amount Used by Chef</th>
-                    <th className="py-2.5 px-3 w-28 text-right">Unit Price</th>
-                    <th className="py-2.5 px-3 w-32 text-right">Direct Cost</th>
-                    <th className="py-2.5 px-3 w-28">Price Audit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {entries.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">{idx + 1}</td>
-                      <td className="py-2 px-3">
-                        <strong className="text-slate-900">{item.ingredient}</strong>
-                        {item.foodItemName && (
-                          <span className="block text-[10px] text-slate-500">Dish: {item.foodItemName}</span>
-                        )}
-                        {item.notes && (
-                          <span className="block text-[10px] text-slate-400 italic">Chef note: {item.notes}</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 font-mono font-black text-[#236B50]">
-                        {item.amountUsed}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono text-slate-700">
-                        {item.purchasingPriceAED ? `${item.purchasingPriceAED.toFixed(2)} AED` : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                        {formatCurrency(item.calculatedCostAED || 0)}
-                      </td>
-                      <td className="py-2 px-3 text-[10px]">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold uppercase">
-                          {item.priceSource ? item.priceSource.replace('_', ' ') : 'Verified'}
-                        </span>
-                      </td>
+            {!hasFood ? (
+              <div className="border border-slate-200 rounded-2xl p-4 bg-slate-50 text-xs text-slate-700 font-semibold">
+                <strong>Hall Only Booking:</strong> No hotel food or kitchen ingredients apply to this event. Costing covers Banquet Hall Fixed Costing ({hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : `${hallRate} AED/hr`}){otherCostsTotal > 0 ? ' and recorded Other Direct Costs' : ''}.
+              </div>
+            ) : (
+              <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-100 text-slate-700 text-[10px] font-bold uppercase tracking-wider border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3 w-8">#</th>
+                      <th className="py-2.5 px-3">Ingredient Used from Stocks</th>
+                      <th className="py-2.5 px-3 w-36">Amount Used by Chef</th>
+                      <th className="py-2.5 px-3 w-28 text-right">Unit Price</th>
+                      <th className="py-2.5 px-3 w-32 text-right">Direct Cost</th>
+                      <th className="py-2.5 px-3 w-28">Price Audit</th>
                     </tr>
-                  ))}
-                  <tr className="bg-slate-50 font-bold">
-                    <td colSpan={4} className="py-2 px-3 text-right text-slate-700">Subtotal Raw Ingredients:</td>
-                    <td className="py-2 px-3 text-right font-mono text-slate-900">{formatCurrency(rawIngredientsCost)}</td>
-                    <td></td>
-                  </tr>
-                  <tr className="bg-slate-50 text-[11px]">
-                    <td colSpan={4} className="py-1.5 px-3 text-right text-slate-600">Kitchen Labor & Utility Overhead ({guests} guests @ 4.20 AED):</td>
-                    <td className="py-1.5 px-3 text-right font-mono text-slate-700">{formatCurrency(laborAndUtilitiesCost)}</td>
-                    <td></td>
-                  </tr>
-                  <tr className="bg-emerald-50/60 font-black text-xs text-[#236B50]">
-                    <td colSpan={4} className="py-2.5 px-3 text-right">TOTAL DIRECT FOOD COST:</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-sm">{formatCurrency(totalDirectFoodCost)}</td>
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {entries.map((item, idx) => (
+                      <tr key={item.id || idx} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">{idx + 1}</td>
+                        <td className="py-2 px-3">
+                          <strong className="text-slate-900">{item.ingredient}</strong>
+                          {item.foodItemName && (
+                            <span className="block text-[10px] text-slate-500">Dish: {item.foodItemName}</span>
+                          )}
+                          {item.notes && (
+                            <span className="block text-[10px] text-slate-400 italic">Chef note: {item.notes}</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 font-mono font-black text-[#236B50]">
+                          {item.amountUsed}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-slate-700">
+                          {item.purchasingPriceAED ? `${item.purchasingPriceAED.toFixed(2)} AED` : '—'}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                          {formatCurrency(item.calculatedCostAED || 0)}
+                        </td>
+                        <td className="py-2 px-3 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold uppercase">
+                            {item.priceSource ? item.priceSource.replace('_', ' ') : 'Verified'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-emerald-50/60 font-black text-xs text-[#236B50]">
+                      <td colSpan={4} className="py-2.5 px-3 text-right">TOTAL FOOD COSTING:</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-sm">{formatCurrency(totalDirectFoodCost)}</td>
+                      <td></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
-          {/* Section 2: Financial Margin & Profitability Audit */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          {/* Section 2: Cost Breakdown & Margin Summary */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Billed Food Revenue</span>
-              <div className="text-base font-black text-slate-900 mt-1">{formatCurrency(billedFoodRevenue)}</div>
-              <span className="text-[10px] text-slate-500">{guests} guests @ {foodPricePerGuest} AED</span>
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Food Costing</span>
+              {hasFood ? (
+                <>
+                  <div className="text-base font-black text-rose-700 mt-1 tabular-nums">{formatCurrency(totalDirectFoodCost)}</div>
+                  <span className="text-[10px] text-slate-500">
+                    {(totalDirectFoodCost / Math.max(1, guests)).toFixed(2)} AED/guest &bull; {formatPercent(foodCostPercent)} of food rev
+                  </span>
+                </>
+              ) : (
+                <>
+                  <div className="text-base font-black text-slate-700 mt-1">Hall Only</div>
+                  <span className="text-[10px] text-slate-500">No hotel food costing</span>
+                </>
+              )}
             </div>
 
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Actual Food Cost</span>
-              <div className="text-base font-black text-rose-700 mt-1">{formatCurrency(totalDirectFoodCost)}</div>
-              <span className="text-[10px] text-slate-500">{(totalDirectFoodCost / Math.max(1, guests)).toFixed(2)} AED / guest</span>
-            </div>
-
-            <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Hall Fixed Costing</span>
-              <div className="text-base font-black text-slate-900 mt-1">{formatCurrency(hallFixedCost)}</div>
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Banquet Hall Fixed Costing</span>
+              <div className="text-base font-black text-slate-900 mt-1 tabular-nums">{formatCurrency(hallFixedCost)}</div>
               <span className="text-[10px] text-slate-500">
-                {hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : 'Standard facility OH'}
+                {hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : `Facility Overhead (${hallRate} AED/hr)`}
               </span>
             </div>
 
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Food Gross Profit</span>
-              <div className="text-base font-black text-[#236B50] mt-1">+{formatCurrency(grossProfit)}</div>
-              <span className="text-[10px] text-[#236B50] font-bold">{formatPercent(marginPercent)} Margin</span>
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Other Costs</span>
+              <div className="text-base font-black text-slate-900 mt-1 tabular-nums">
+                {otherCostsTotal > 0 ? formatCurrency(otherCostsTotal) : '0.00 AED'}
+              </div>
+              <span className="text-[10px] text-slate-500">
+                {otherCostLines.length > 0
+                  ? otherCostLines.map(o => o.label.replace('Other Cost — ', '')).join(', ')
+                  : 'None recorded'}
+              </span>
             </div>
 
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Food Cost Percentage</span>
-              <div className={`text-base font-black mt-1 ${foodCostPercent <= 38 ? 'text-[#236B50]' : 'text-amber-700'}`}>
-                {formatPercent(foodCostPercent)}
-              </div>
-              <span className="text-[10px] text-slate-500">Target Benchmark: &lt; 38%</span>
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Total Posted Cost</span>
+              <div className="text-base font-black text-[#236B50] mt-1 tabular-nums">{formatCurrency(totalCombinedPostingCost)}</div>
+              <span className="text-[10px] text-[#236B50] font-bold">
+                {hasFood
+                  ? `Food Margin: ${formatPercent(marginPercent)}`
+                  : 'Hall + Other Direct Costs'}
+              </span>
             </div>
           </div>
 
@@ -361,7 +405,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                 <Calculator className="w-3.5 h-3.5" />
               </div>
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                2. General Ledger Accounting Journal Entry (Posted by Arun Kumar)
+                2. General Ledger Accounting Journal Entry (Posted by {booking.arunCostedBy || 'Accounts Executive'})
               </h3>
             </div>
 
@@ -370,50 +414,48 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                 <thead className="bg-purple-100/70 text-purple-950 text-[10px] font-bold uppercase tracking-wider border-b border-purple-200">
                   <tr>
                     <th className="py-2 px-3">GL Account Code & Description</th>
-                    <th className="py-2 px-3 w-32">Department</th>
+                    <th className="py-2 px-3 w-36">Department</th>
                     <th className="py-2 px-3 w-32 text-right">Debit (AED)</th>
                     <th className="py-2 px-3 w-32 text-right">Credit (AED)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-purple-100 bg-white font-mono text-xs">
-                  <tr>
-                    <td className="py-2 px-3">
-                      <strong>5010 - Cost of Goods Sold (Banquet Food Ingredients)</strong>
-                    </td>
-                    <td className="py-2 px-3 text-slate-600">Banquet Kitchen</td>
-                    <td className="py-2 px-3 text-right font-bold text-slate-900">{rawIngredientsCost.toFixed(2)}</td>
-                    <td className="py-2 px-3 text-right text-slate-400">—</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 px-3">
-                      <strong>5020 - Kitchen Direct Labor & Overhead Allocation</strong>
-                    </td>
-                    <td className="py-2 px-3 text-slate-600">Culinary Ops</td>
-                    <td className="py-2 px-3 text-right font-bold text-slate-900">{laborAndUtilitiesCost.toFixed(2)}</td>
-                    <td className="py-2 px-3 text-right text-slate-400">—</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 px-3">
-                      <strong>1410 - Raw Food Inventory Provisions (Pantry Depletion)</strong>
-                    </td>
-                    <td className="py-2 px-3 text-slate-600">Store / Inventory</td>
-                    <td className="py-2 px-3 text-right text-slate-400">—</td>
-                    <td className="py-2 px-3 text-right font-bold text-slate-900">{rawIngredientsCost.toFixed(2)}</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 px-3">
-                      <strong>2010 - Accounts Payable & Accrued Kitchen Overhead</strong>
-                    </td>
-                    <td className="py-2 px-3 text-slate-600">General Ledger</td>
-                    <td className="py-2 px-3 text-right text-slate-400">—</td>
-                    <td className="py-2 px-3 text-right font-bold text-slate-900">{laborAndUtilitiesCost.toFixed(2)}</td>
-                  </tr>
+                <tbody className="divide-y divide-purple-100 bg-white font-mono text-xs tabular-nums">
+                  {hasFood ? (
+                    <>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>5010 - Food Costing (Banquet Food Ingredients)</strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">Banquet Kitchen</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{totalDirectFoodCost.toFixed(2)}</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>1410 - Raw Food Inventory Provisions (Pantry Depletion)</strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">Store / Inventory</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{totalDirectFoodCost.toFixed(2)}</td>
+                      </tr>
+                    </>
+                  ) : (
+                    <tr className="bg-slate-50/60">
+                      <td className="py-2 px-3 font-sans text-slate-700">
+                        <strong>Hall Only — No Food Costing Required</strong>
+                      </td>
+                      <td className="py-2 px-3 font-sans text-slate-500">Hall Only</td>
+                      <td className="py-2 px-3 text-right text-slate-400">—</td>
+                      <td className="py-2 px-3 text-right text-slate-400">—</td>
+                    </tr>
+                  )}
+
                   {hallFixedCost > 0 && (
                     <>
                       <tr>
                         <td className="py-2 px-3">
                           <strong>
-                            5030 - Banquet Hall Fixed Costing ({hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : 'Facility Overhead'})
+                            5030 - Banquet Hall Fixed Costing (Facility Overhead &middot; {hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : `${hallRate} AED/hr`})
                           </strong>
                         </td>
                         <td className="py-2 px-3 text-slate-600">Banquet Facility</td>
@@ -430,6 +472,28 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                       </tr>
                     </>
                   )}
+
+                  {otherCostLines.map((item) => (
+                    <React.Fragment key={item.code}>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>{item.code} - {item.label}</strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">{item.dept}</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{item.amount.toFixed(2)}</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>{item.creditCode} - Accounts Payable &amp; {item.label}</strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">General Ledger</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{item.amount.toFixed(2)}</td>
+                      </tr>
+                    </React.Fragment>
+                  ))}
+
                   <tr className="bg-purple-100/50 font-black text-purple-950">
                     <td colSpan={2} className="py-2.5 px-3 text-right">BALANCED JOURNAL POSTING TOTALS:</td>
                     <td className="py-2.5 px-3 text-right">{totalCombinedPostingCost.toFixed(2)} AED</td>

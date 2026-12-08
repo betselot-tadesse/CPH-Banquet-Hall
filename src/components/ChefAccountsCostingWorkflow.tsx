@@ -46,7 +46,7 @@ import {
   CPH_PURCHASING_MASTER_CATALOG, 
   PurchasingPriceRecord 
 } from '../utils/excelOcrParser';
-import { formatCurrency, formatPercent } from '../utils/costCalculations';
+import { formatCurrency, formatPercent, calculateHallFixedCost, HALL_FIXED_COST_PER_HOUR } from '../utils/costCalculations';
 import { PostingReportModal } from './PostingReportModal';
 
 interface ChefAccountsCostingWorkflowProps {
@@ -299,8 +299,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
     }
 
     const currentTotalCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
-    const labor = (booking.guestCount || 30) * 4.20;
-    const finalCost = currentTotalCost > 0 ? currentTotalCost + labor : (booking.foodCostActualTotal || 0);
+    const finalCost = currentTotalCost > 0 ? currentTotalCost : (booking.foodCostActualTotal || 0);
 
     onSaveCosting(
       booking.id,
@@ -479,9 +478,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
     setMissingPriceItemIds(new Set());
 
     const rawTotal = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
-    const guests = booking.guestCount || 30;
-    const laborAndOverhead = guests * 4.20; // 4.20 AED/guest kitchen utility and prep overhead
-    const finalActualCost = rawTotal + laborAndOverhead;
+    const finalActualCost = rawTotal;
 
     onSaveCosting(
       booking.id,
@@ -519,13 +516,16 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
     });
   };
 
-  // Calculations
+  // Calculations (Food Costing + Banquet Hall Fixed Costing @ 50 AED/hr + Other Costs if any)
   const guests = booking.guestCount || 30;
   const foodPricePerGuest = booking.foodPricePerGuestCharged || 60;
   const billedFoodRevenue = booking.hasFoodFromHotel ? (foodPricePerGuest * guests) : 0;
   const totalIngredientCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
-  const laborAndOverhead = booking.hasFoodFromHotel ? (guests * 4.20) : 0;
-  const totalDirectFoodCost = totalIngredientCost + laborAndOverhead;
+  const totalDirectFoodCost = booking.hasFoodFromHotel ? totalIngredientCost : 0;
+  const hallHours = booking.bookingHours || 0;
+  const hallRate = booking.hallCostPerHour && booking.hallCostPerHour > 0 ? booking.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
+  const hallFixedCost = calculateHallFixedCost(booking.bookingHours, booking.hallDirectCost, hallRate);
+  const otherCostsTotal = (booking.beverageCostTotal || 0) + (booking.decorAndAVCost || 0) + (booking.staffingCost || 0);
   const grossProfit = billedFoodRevenue - totalDirectFoodCost;
   const profitMarginPercent = billedFoodRevenue > 0 ? (grossProfit / billedFoodRevenue) * 100 : 0;
   const foodCostPercent = billedFoodRevenue > 0 ? (totalDirectFoodCost / billedFoodRevenue) * 100 : 0;
@@ -1618,53 +1618,57 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
               </div>
             </div>
 
-            {/* Real-time Profitability & Cost Metrics Summary */}
+            {/* Real-time Costing & Margin Metrics Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 bg-[#F4F8F6] rounded-2xl border border-[#E2ECE7]">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Client Billed Revenue:
+                  Client Food Revenue:
                 </span>
-                <div className="text-sm font-extrabold text-[#192A24] mt-0.5">
+                <div className="text-sm font-extrabold text-[#192A24] mt-0.5 tabular-nums">
                   {formatCurrency(billedFoodRevenue)}
                 </div>
-                <div className="text-[10px] text-[#5A6F66]">{guests} guests × {foodPricePerGuest} AED</div>
+                <div className="text-[10px] text-[#5A6F66]">{guests} guests &times; {foodPricePerGuest} AED</div>
               </div>
 
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Purchased Raw Food:
+                  Food Costing (Ingredients):
                 </span>
-                <div className="text-sm font-extrabold text-amber-800 mt-0.5 font-mono">
-                  {formatCurrency(totalIngredientCost)}
+                <div className="text-sm font-extrabold text-amber-800 mt-0.5 font-mono tabular-nums">
+                  {formatCurrency(totalDirectFoodCost)}
                 </div>
                 <div className="text-[10px] text-[#5A6F66]">{entries.length} items from chef</div>
               </div>
 
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Total Food Cost (Direct):
+                  Hall Fixed Costing:
                 </span>
-                <div className="text-sm font-extrabold text-[#236B50] mt-0.5 font-mono">
-                  {formatCurrency(totalDirectFoodCost)}
+                <div className="text-sm font-extrabold text-[#192A24] mt-0.5 font-mono tabular-nums">
+                  {formatCurrency(hallFixedCost)}
                 </div>
-                <div className="text-[10px] text-[#5A6F66]">Incl. kitchen prep labor</div>
+                <div className="text-[10px] text-[#5A6F66]">
+                  {hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : `Facility OH (${hallRate} AED/hr)`}
+                </div>
               </div>
 
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Hotel Food Gross Profit:
+                  {otherCostsTotal > 0 ? 'Other Direct Costs:' : 'Food Gross Profit:'}
                 </span>
-                <div className="text-sm font-black text-[#236B50] mt-0.5 font-mono">
-                  {formatCurrency(grossProfit)}
+                <div className="text-sm font-black text-[#236B50] mt-0.5 font-mono tabular-nums">
+                  {otherCostsTotal > 0 ? formatCurrency(otherCostsTotal) : formatCurrency(grossProfit)}
                 </div>
-                <div className="text-[10px] text-[#5A6F66]">Revenue - direct cost</div>
+                <div className="text-[10px] text-[#5A6F66]">
+                  {otherCostsTotal > 0 ? 'Bev / Decor & AV / Staff' : `Food rev − food cost`}
+                </div>
               </div>
 
               <div className="col-span-2 sm:col-span-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Profit Margin %:
+                  Food Profit Margin %:
                 </span>
-                <div className="text-base font-black text-[#236B50] mt-0.5 font-mono">
+                <div className="text-base font-black text-[#236B50] mt-0.5 font-mono tabular-nums">
                   {formatPercent(profitMarginPercent)}
                 </div>
                 <div className="text-[10px] text-[#5A6F66]">Food Cost: {formatPercent(foodCostPercent)}</div>
@@ -1921,8 +1925,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                     type="button"
                     onClick={() => {
                       const currentTotalCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
-                      const labor = (booking.guestCount || 30) * 4.20;
-                      const finalCost = currentTotalCost > 0 ? currentTotalCost + labor : (booking.foodCostActualTotal || 0);
+                      const finalCost = currentTotalCost > 0 ? currentTotalCost : (booking.foodCostActualTotal || 0);
 
                       onSaveCosting(
                         booking.id,

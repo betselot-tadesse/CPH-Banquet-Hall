@@ -176,7 +176,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div className="space-y-1">
                   <div className="text-[11px] font-bold text-[#236B50] tracking-wide">
-                    Crystal Plaza Hotel &middot; Sharjah, UAE &middot; TRN 100234891200003
+                    Crystal Plaza Banquets &middot; Crystal Plaza Hotel, Sharjah, UAE &middot; TRN 100234891200003
                   </div>
                   <h1 className="text-2xl sm:text-3xl font-extrabold text-[#192A24] tracking-tight leading-tight">
                     Banquet Costing, Operations &amp; Revenue Management System
@@ -389,7 +389,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                         Accounts Dashboard, FIFO Costing Queue, Purchasing Costing, Financial &amp; YoY Reports, Invoices
                       </td>
                       <td className="py-3 px-3 align-top text-[#192A24]">
-                        Match Chef quantities against Excel/OCR/Master Catalog unit prices, generate GL Posting Reports, lock finished costing records.
+                        Match Chef quantities against Excel/OCR/Master Catalog unit prices, generate 3-part GL Posting Reports (Food/Hall-Only, 50 AED/hr Hall, Other Costs), lock finished records.
                       </td>
                       <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
                         Cannot alter client bookings or modify Chef-stamped ingredient quantities; once posted, record is locked.
@@ -519,7 +519,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                     step: 'Stage 08',
                     owner: 'Accounts & GM',
                     title: 'FIFO Costing & GL Lock',
-                    desc: 'Accounts assigns verified Excel/OCR unit prices, posts the Official GL Voucher (CSV/PDF), and locks the record under GM unlock governance.',
+                    desc: 'Accounts posts the GL Voucher (Food Costing or Hall Only + 50 AED/hr Hall Fixed Cost + Other Costs if any) and locks the record under GM unlock control.',
                   },
                 ].map((stage) => (
                   <div
@@ -765,37 +765,37 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                       <h3 className="text-sm font-extrabold text-[#192A24]">3. GL Posting &amp; Net Profit</h3>
                     </div>
                     <p className="text-[11px] text-[#3D5A4E] leading-relaxed">
-                      Finalizing costing issues an Official GL Posting Report (<code className="font-mono">CPH-GL-POST-*</code>) exportable as CSV or PDF, mapping direct costs cleanly:
+                      Issues an Official GL Posting Report (<code className="font-mono">CPH-GL-POST-*</code>) (CSV/PDF) containing strictly three cost lines: Food Costing (or &ldquo;Hall Only&rdquo;), Hall Fixed Costing ({HALL_FIXED_COST_PER_HOUR} AED/hr), and Other Costs (if any):
                     </p>
                     <div className="border border-[#E2ECE7] rounded-lg overflow-hidden text-[11px]">
                       <table className="w-full text-left border-collapse">
                         <tbody className="divide-y divide-[#EDF3F0] tabular-nums">
                           <tr className="bg-[#F4F8F6]">
                             <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">5010</td>
-                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Food COGS (Actual Kitchen Usage)</td>
+                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Food Costing (Actual ingredients; &ldquo;Hall Only&rdquo; if no hotel food)</td>
                           </tr>
                           <tr>
-                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">5020</td>
-                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Kitchen Labor &amp; Utilities (4.20 AED/pax)</td>
-                          </tr>
-                          <tr className="bg-[#F4F8F6]">
                             <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">5030</td>
-                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Hall Facility Cost (Hours &times; 50 AED/hr)</td>
-                          </tr>
-                          <tr>
-                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">1410</td>
-                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Kitchen Inventory Asset Reduction</td>
+                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Banquet Hall Fixed Costing (Hours &times; {HALL_FIXED_COST_PER_HOUR} AED/hr)</td>
                           </tr>
                           <tr className="bg-[#F4F8F6]">
-                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">2010 / 2020</td>
-                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Guest Advances &amp; VAT Output (5%)</td>
+                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">5041&ndash;5043</td>
+                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Other Direct Costs (Beverage, Decor/AV, Staffing &mdash; only if &gt; 0)</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">1410 / 2020</td>
+                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Inventory Depletion &amp; Hall Facility Cost Allocation</td>
+                          </tr>
+                          <tr className="bg-[#F4F8F6]">
+                            <td className="py-1.5 px-2.5 font-mono font-bold text-[#236B50]">2031&ndash;2033</td>
+                            <td className="py-1.5 px-2.5 font-semibold text-[#192A24]">Accounts Payable for Other Direct Costs (only if &gt; 0)</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
                   </div>
-                  <div className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-lg p-2.5 font-mono text-[11px] font-bold text-[#192A24] tabular-nums">
-                    Net Gross Profit = Subtotal Revenue &minus; (Food + Hall + Bev + Decor + Staff)
+                  <div className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-lg p-2.5 font-mono text-[10.5px] font-bold text-[#192A24] tabular-nums leading-snug">
+                    Posted Cost = Food (or Hall Only) + (Hours &times; 50 AED) + Other Costs &bull; Net Profit = Subtotal Rev &minus; Posted Cost
                   </div>
                 </div>
               </div>
@@ -936,7 +936,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   <div className="border border-[#D5E5DE] rounded-xl p-3.5 bg-[#FAFDFB] space-y-1">
                     <div className="font-extrabold text-[#192A24]">3. GL Posting Voucher</div>
                     <div className="text-[11px] text-[#3D5A4E] leading-relaxed">
-                      Accounts audit certificate pairing Chef Stamp serial, FIFO unit prices, 50 AED/hr hall cost, and GL account postings (CSV &amp; PDF).
+                      Accounts audit certificate showing Food Costing (or Hall Only), Hall Fixed Costing ({HALL_FIXED_COST_PER_HOUR} AED/hr), and Other Costs if any (CSV &amp; PDF).
                     </div>
                   </div>
 
@@ -978,7 +978,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
             </div>
 
             <div className="pt-4 mt-4 border-t border-[#E2ECE7] flex items-center justify-between text-[11px] text-[#5A6F66]">
-              <span>Crystal Plaza Hotel &middot; Banquet Costing &amp; Operations System</span>
+              <span>Crystal Plaza Banquets &middot; Crystal Plaza Hotel, Sharjah UAE</span>
               <span>End of Presentation &middot; Click &ldquo;Download Presentation PDF&rdquo; or &ldquo;Print Slides&rdquo;</span>
             </div>
           </section>

@@ -296,8 +296,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
 
   // Party Calculator Financials
   const totalPartyIngredientsCost = partyChefEntries.reduce((s, e) => s + e.costAED, 0);
-  const partyLaborAndUtilities = partyGuests * 4.50; // 4.50 AED/guest for live kitchen crew & buffet warmers
-  const totalPartyDirectFoodCost = totalPartyIngredientsCost + partyLaborAndUtilities;
+  const totalPartyDirectFoodCost = totalPartyIngredientsCost;
   const partyFoodCostPerGuest = partyGuests > 0 ? totalPartyDirectFoodCost / partyGuests : 0;
   const partyTotalBilledRevenue = partyGuests * partyChargedPerGuest;
   const partyGrossProfit = partyTotalBilledRevenue - totalPartyDirectFoodCost;
@@ -918,7 +917,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             {/* Bottom Actions */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E2ECE7]">
               <div className="text-xs text-[#5A6F66]">
-                Kitchen Labor & Utility Overhead for {partyGuests} guests: <strong>{formatCurrency(partyLaborAndUtilities)}</strong> (included in total cost)
+                Food Costing (Ingredients Only) for {partyGuests} guests: <strong>{formatCurrency(totalPartyIngredientsCost)}</strong>
               </div>
 
               <div className="flex items-center space-x-2">
@@ -1539,10 +1538,13 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {costedPostingParties.map(party => {
                 const entries = party.chefPartyEntries || [];
-                const rawIngredientsCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
+                const rawIngredientsCost = party.hasFoodFromHotel
+                  ? entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0)
+                  : 0;
                 const guests = party.guestCount || 30;
-                const laborAndUtilitiesCost = party.hasFoodFromHotel ? guests * 4.20 : 0;
-                const totalDirectFoodCost = party.foodCostActualTotal || (rawIngredientsCost + laborAndUtilitiesCost);
+                const totalDirectFoodCost = party.hasFoodFromHotel
+                  ? (entries.length > 0 ? rawIngredientsCost : (party.foodCostActualTotal || 0))
+                  : 0;
                 const billedFoodRevenue = party.hasFoodFromHotel ? (party.foodPricePerGuestCharged || 60) * guests : 0;
                 const grossProfit = billedFoodRevenue - totalDirectFoodCost;
                 const foodCostPercent = billedFoodRevenue > 0 ? (totalDirectFoodCost / billedFoodRevenue) * 100 : 0;

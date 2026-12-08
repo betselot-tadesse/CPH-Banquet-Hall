@@ -29,26 +29,26 @@ import {
 } from '../utils/costCalculations';
 
 const STORAGE_KEYS = {
-  USERS: 'aurabanquets_users',
-  ACTIVE_USER: 'aurabanquets_active_user',
-  HALLS: 'aurabanquets_halls',
-  INGREDIENTS: 'aurabanquets_ingredients',
-  RECIPES: 'aurabanquets_recipes',
-  PACKAGES: 'aurabanquets_packages',
-  BOOKINGS: 'aurabanquets_bookings',
-  INVOICES: 'aurabanquets_invoices',
-  BACKUPS: 'aurabanquets_backups',
-  AUDIT_LOGS: 'aurabanquets_audit_logs',
-  STOCK_MOVEMENTS: 'aurabanquets_stock_movements',
-  ROOM_SERVICE_DISHES: 'aurabanquets_room_service_dishes',
-  MARKETING_REPORTS: 'aurabanquets_marketing_reports',
-  HOTEL_ROOM_GUESTS: 'aurabanquets_hotel_room_guests',
-  WHATSAPP_OFFERS: 'aurabanquets_whatsapp_offers',
-  WHATSAPP_TEMPLATES: 'aurabanquets_whatsapp_templates',
-  BANQUET_LEADS: 'aurabanquets_leads',
-  NOTIFICATIONS: 'aurabanquets_notifications',
-  MONTHLY_REVENUE_GOAL: 'aurabanquets_monthly_revenue_goal',
-  CPH1_ACTUALS_SYNC: 'aurabanquets_cph1_actuals_sync_v3',
+  USERS: 'crystalplazabanquets_users',
+  ACTIVE_USER: 'crystalplazabanquets_active_user',
+  HALLS: 'crystalplazabanquets_halls',
+  INGREDIENTS: 'crystalplazabanquets_ingredients',
+  RECIPES: 'crystalplazabanquets_recipes',
+  PACKAGES: 'crystalplazabanquets_packages',
+  BOOKINGS: 'crystalplazabanquets_bookings',
+  INVOICES: 'crystalplazabanquets_invoices',
+  BACKUPS: 'crystalplazabanquets_backups',
+  AUDIT_LOGS: 'crystalplazabanquets_audit_logs',
+  STOCK_MOVEMENTS: 'crystalplazabanquets_stock_movements',
+  ROOM_SERVICE_DISHES: 'crystalplazabanquets_room_service_dishes',
+  MARKETING_REPORTS: 'crystalplazabanquets_marketing_reports',
+  HOTEL_ROOM_GUESTS: 'crystalplazabanquets_hotel_room_guests',
+  WHATSAPP_OFFERS: 'crystalplazabanquets_whatsapp_offers',
+  WHATSAPP_TEMPLATES: 'crystalplazabanquets_whatsapp_templates',
+  BANQUET_LEADS: 'crystalplazabanquets_leads',
+  NOTIFICATIONS: 'crystalplazabanquets_notifications',
+  MONTHLY_REVENUE_GOAL: 'crystalplazabanquets_monthly_revenue_goal',
+  CPH1_ACTUALS_SYNC: 'crystalplazabanquets_cph1_actuals_sync_v3',
 };
 
 // Safe getItem with fallback
@@ -84,7 +84,7 @@ export function generateChecksum(content: string): string {
 }
 
 // AES-256 Simulation: encodes JSON with an encryption envelop & key verification
-export function encryptPayload(data: unknown, secretKey: string = 'AURA-SECRET-AES256-VAULT-2026'): string {
+export function encryptPayload(data: unknown, secretKey: string = 'CRYSTAL-PLAZA-BANQUETS-AES256-VAULT-2026'): string {
   const jsonString = JSON.stringify(data);
   const encoded = btoa(unescape(encodeURIComponent(jsonString)));
   const payload = {
