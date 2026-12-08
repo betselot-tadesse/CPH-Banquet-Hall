@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Printer, 
   Download, 
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { BookingEvent, MetaAdMonthlyReport, UserProfile } from '../types';
 import { formatCurrency, formatPercent } from '../utils/costCalculations';
+import { downloadElementAsPdf } from '../utils/pdfDownloader';
 
 export interface MonthlyDetailedAggregate {
   monthKey: string;           // '2026-10'
@@ -83,10 +84,34 @@ export const MonthlyReportDocModal: React.FC<MonthlyReportDocProps> = ({
   onClose,
   onEdit,
 }) => {
-  const printRef = useRef<HTMLDivElement>(null);
+  const docContentRef = useRef<HTMLDivElement>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!docContentRef.current || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    setPdfNotice(null);
+    const filename = `CPH_Banquet_Monthly_Report_${data.monthKey}.pdf`;
+    try {
+      const ok = await downloadElementAsPdf(docContentRef.current, filename, {
+        filename,
+        orientation: 'portrait',
+        format: 'a4',
+        margin: [6, 6, 6, 6],
+      });
+      setPdfNotice(
+        ok
+          ? `Downloaded A4 Portrait PDF: ${filename}`
+          : 'Auto-download did not complete — use Print -> Save as PDF.'
+      );
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const handleExportCSV = () => {
@@ -122,34 +147,44 @@ export const MonthlyReportDocModal: React.FC<MonthlyReportDocProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5">
       {/* Container */}
-      <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl border-2 border-[#192A24]/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[92vh] flex flex-col shadow-2xl border-2 border-[#192A24]/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Top Control Bar (Hidden during printing) */}
-        <div className="p-4 sm:px-6 bg-[#0E1E17] text-white flex items-center justify-between border-b border-[#236B50]/30 shrink-0 print:hidden">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#236B50] flex items-center justify-center text-amber-300 font-extrabold shadow-md">
-              <Building2 className="w-5 h-5 text-amber-300" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="text-[10px] uppercase tracking-widest font-extrabold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">
-                  Official Audit Statement
-                </span>
-                <span className="text-xs text-white/60">Ref: CPH-MREP-{data.monthKey}</span>
+        <div className="p-3.5 sm:px-6 sm:py-4 bg-[#0E1E17] text-white flex flex-col gap-2.5 border-b border-[#236B50]/30 shrink-0 print:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center space-x-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#236B50] flex items-center justify-center text-amber-300 font-extrabold shadow-md shrink-0">
+                <Building2 className="w-5 h-5 text-amber-300" />
               </div>
-              <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
-                {data.monthLabel} — Banquet & Marketing Audit Report
-              </h2>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-widest font-extrabold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">
+                    Official Audit Statement
+                  </span>
+                  <span className="text-[11px] text-white/60">Ref: CPH-MREP-{data.monthKey}</span>
+                </div>
+                <h2 className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
+                  {data.monthLabel} — Banquet &amp; ROAS Audit
+                </h2>
+              </div>
             </div>
+
+            <button
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close monthly report"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             {onEdit && (
               <button
                 onClick={onEdit}
-                className="px-3 py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5"
+                className="px-3 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5 cursor-pointer"
                 title="Edit ad spend or revenue for this month"
               >
                 <span>Edit Month</span>
@@ -157,31 +192,43 @@ export const MonthlyReportDocModal: React.FC<MonthlyReportDocProps> = ({
             )}
             <button
               onClick={handleExportCSV}
-              className="px-3 py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5"
+              className="px-3 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5 cursor-pointer"
               title="Export as CSV spreadsheet"
             >
               <Download className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Export CSV</span>
+              <span>CSV</span>
             </button>
             <button
               onClick={handlePrint}
-              className="px-4 py-2 text-xs font-extrabold rounded-xl bg-[#236B50] hover:bg-[#1B553F] text-amber-200 shadow-md transition-all flex items-center space-x-2 border border-amber-300/30 cursor-pointer"
+              className="px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>Download as PDF / Print</span>
+              <span>Print</span>
             </button>
             <button
-              onClick={onClose}
-              className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="flex-1 sm:flex-none px-4 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-extrabold rounded-xl bg-[#236B50] hover:bg-[#1B553F] disabled:opacity-60 text-amber-200 shadow-md transition-all flex items-center justify-center space-x-2 border border-amber-300/30 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <Download className="w-4 h-4" />
+              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download A4 PDF'}</span>
             </button>
           </div>
+
+          {pdfNotice && (
+            <div className="px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-400/30 text-emerald-100 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{pdfNotice}</span>
+              <button type="button" onClick={() => setPdfNotice(null)} className="underline text-[11px] cursor-pointer">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Scrollable Printable A4 Document Body */}
-        <div className="overflow-y-auto flex-1 p-5 sm:p-8 bg-neutral-100" ref={printRef}>
-          <div className="max-w-3xl mx-auto bg-white p-6 sm:p-10 rounded-2xl shadow-sm border border-neutral-200 print:border-none print:shadow-none print:p-0 print:max-w-full text-[#192A24] space-y-6">
+        <div className="overflow-y-auto flex-1 p-3 sm:p-8 bg-neutral-100">
+          <div ref={docContentRef} className="a4-document-page max-w-3xl mx-auto bg-white p-5 sm:p-10 rounded-2xl shadow-sm border border-neutral-200 print:border-none print:shadow-none print:p-0 print:max-w-full text-[#192A24] space-y-6">
             
             {/* Header: Hotel Crest & Metadata */}
             <div className="border-b-2 border-[#192A24] pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
@@ -423,10 +470,34 @@ export const YearlyReportDocModal: React.FC<YearlyReportDocProps> = ({
   currentUser,
   onClose,
 }) => {
-  const printRef = useRef<HTMLDivElement>(null);
+  const docContentRef = useRef<HTMLDivElement>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!docContentRef.current || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    setPdfNotice(null);
+    const filename = `CPH_Annual_Banquet_Ledger_${year}.pdf`;
+    try {
+      const ok = await downloadElementAsPdf(docContentRef.current, filename, {
+        filename,
+        orientation: 'landscape',
+        format: 'a4',
+        margin: [6, 6, 6, 6],
+      });
+      setPdfNotice(
+        ok
+          ? `Downloaded A4 Landscape PDF: ${filename}`
+          : 'Auto-download did not complete — use Print -> Save as PDF.'
+      );
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   // Full Year Totals
@@ -539,55 +610,81 @@ export const YearlyReportDocModal: React.FC<YearlyReportDocProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl border-2 border-[#192A24]/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5">
+      <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-5xl max-h-[94dvh] sm:max-h-[92vh] flex flex-col shadow-2xl border-2 border-[#192A24]/10 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Top Control Bar */}
-        <div className="p-4 sm:px-6 bg-[#0E1E17] text-white flex items-center justify-between border-b border-[#236B50]/30 shrink-0 print:hidden">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#236B50] flex items-center justify-center text-amber-300 font-extrabold shadow-md">
-              <Building2 className="w-5 h-5 text-amber-300" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="text-[10px] uppercase tracking-widest font-extrabold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">
-                  Annual 12-Month Audit
-                </span>
-                <span className="text-xs text-white/60">Doc: CPH-ANNUAL-{year}</span>
+        <div className="p-3.5 sm:px-6 sm:py-4 bg-[#0E1E17] text-white flex flex-col gap-2.5 border-b border-[#236B50]/30 shrink-0 print:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center space-x-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#236B50] flex items-center justify-center text-amber-300 font-extrabold shadow-md shrink-0">
+                <Building2 className="w-5 h-5 text-amber-300" />
               </div>
-              <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
-                Financial Year {year} — Full 12-Month Banquet & ROAS Statement
-              </h2>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] uppercase tracking-widest font-extrabold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">
+                    Annual 12-Month Audit (A4 Landscape)
+                  </span>
+                  <span className="text-[11px] text-white/60">Doc: CPH-ANNUAL-{year}</span>
+                </div>
+                <h2 className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
+                  FY {year} — 12-Month Banquet &amp; ROAS Ledger
+                </h2>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handleExportCSV}
-              className="px-3 py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5"
-            >
-              <Download className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Export Full Year CSV</span>
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 text-xs font-extrabold rounded-xl bg-[#236B50] hover:bg-[#1B553F] text-amber-200 shadow-md transition-all flex items-center space-x-2 border border-amber-300/30 cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Download as PDF / Print</span>
-            </button>
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close yearly report"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleExportCSV}
+              className="px-3 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-emerald-400" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              onClick={handlePrint}
+              className="px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-bold rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center space-x-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="flex-1 sm:flex-none px-4 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-extrabold rounded-xl bg-[#236B50] hover:bg-[#1B553F] disabled:opacity-60 text-amber-200 shadow-md transition-all flex items-center justify-center space-x-2 border border-amber-300/30 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download A4 Landscape PDF'}</span>
+            </button>
+          </div>
+
+          {pdfNotice && (
+            <div className="px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-400/30 text-emerald-100 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{pdfNotice}</span>
+              <button type="button" onClick={() => setPdfNotice(null)} className="underline text-[11px] cursor-pointer">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Scrollable Printable A4 Document Body */}
-        <div className="overflow-y-auto flex-1 p-5 sm:p-8 bg-neutral-100" ref={printRef}>
-          <div className="max-w-4xl mx-auto bg-white p-6 sm:p-10 rounded-2xl shadow-sm border border-neutral-200 print:border-none print:shadow-none print:p-0 print:max-w-full text-[#192A24] space-y-6">
+        <div className="overflow-y-auto flex-1 p-3 sm:p-8 bg-neutral-100">
+          <div
+            ref={docContentRef}
+            data-pdf-orientation="landscape"
+            className="a4-document-page yearly-landscape-page max-w-5xl mx-auto bg-white p-5 sm:p-10 rounded-2xl shadow-sm border border-neutral-200 print:border-none print:shadow-none print:p-0 print:max-w-full text-[#192A24] space-y-6"
+          >
             
             {/* Header: Hotel Crest & Metadata */}
             <div className="border-b-2 border-[#192A24] pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">

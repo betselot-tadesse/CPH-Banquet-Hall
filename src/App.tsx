@@ -741,11 +741,11 @@ export default function App() {
     : bookings.filter(b => b.branch === selectedBranch);
 
   return (
-    <div className="min-h-screen bg-[#CFE5DC] text-[#192A24] font-['Plus_Jakarta_Sans'] p-2 sm:p-4 md:p-6 lg:p-7 flex items-stretch justify-center antialiased">
+    <div className="min-h-screen bg-[#CFE5DC] text-[#192A24] font-['Plus_Jakarta_Sans'] p-0 sm:p-4 md:p-6 lg:p-7 flex items-stretch justify-center antialiased">
       {/* Outer Curved Container Inspired by the Uploaded Dashboard UI */}
-      <div className="w-full max-w-[1680px] bg-white rounded-3xl sm:rounded-[36px] shadow-[0_25px_60px_-15px_rgba(20,50,38,0.18)] border border-[#C2D8CE] flex flex-col lg:flex-row overflow-hidden min-h-[92vh]">
+      <div className="w-full max-w-[1680px] bg-white rounded-none sm:rounded-[36px] shadow-[0_25px_60px_-15px_rgba(20,50,38,0.18)] border-0 sm:border border-[#C2D8CE] flex flex-col lg:flex-row overflow-x-hidden lg:overflow-hidden min-h-screen sm:min-h-[92vh]">
         
-        {/* Deep Pine Green Sidebar on the Left */}
+        {/* Deep Pine Green Sidebar on the Left + Mobile Thumb-Zone Bottom Bar */}
         <Navbar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
@@ -756,28 +756,33 @@ export default function App() {
           mobileOpen={mobileOpen}
           setMobileOpen={setMobileOpen}
           bookings={bookings}
+          onOpenBookingModal={handleOpenNewBookingModal}
         />
 
         {/* Main Application Canvas on the Right */}
         <div className="flex-1 flex flex-col min-w-0 bg-[#F4F7F5] overflow-y-auto">
           
-          {/* Top Bar: Branch Selector, Live Header & Quick Booking */}
-          <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-[#E2ECE7] px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
-            <div className="flex items-center space-x-3">
+          {/* Top Bar: Compact on mobile so sticky chrome stays <= 15% */}
+          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#E2ECE7] px-3 sm:px-6 lg:px-8 py-2 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
               {/* Mobile hamburger menu toggle */}
               <button
                 onClick={() => setMobileOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-[#EBF3EF] text-[#236B50] hover:bg-[#DEEBE5] transition-colors"
+                className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#EBF3EF] text-[#236B50] hover:bg-[#DEEBE5] transition-colors shrink-0"
                 aria-label="Open navigation menu"
               >
                 <MenuIcon className="w-5 h-5" />
               </button>
 
               {/* Hotel Venue Badge */}
-              <div className="flex items-center space-x-2 bg-[#EBF3EF] px-3.5 py-1.5 rounded-2xl border border-[#D5E5DE]">
-                <Building2 className="w-4 h-4 text-[#236B50]" />
-                <span className="text-xs font-extrabold text-[#192A24]">Crystal Plaza Hotel</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#236B50] text-white">Sharjah, UAE</span>
+              <div className="flex items-center space-x-1.5 sm:space-x-2 bg-[#EBF3EF] px-2.5 sm:px-3.5 py-1.5 rounded-xl sm:rounded-2xl border border-[#D5E5DE] min-w-0">
+                <Building2 className="w-4 h-4 text-[#236B50] shrink-0" />
+                <span className="text-[11px] sm:text-xs font-extrabold text-[#192A24] truncate">
+                  Crystal Plaza <span className="hidden xs:inline sm:inline">Hotel</span>
+                </span>
+                <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#236B50] text-white shrink-0">
+                  Sharjah, UAE
+                </span>
               </div>
 
               {/* Active Role Indicator Badge */}
@@ -801,7 +806,7 @@ export default function App() {
             </div>
 
             {/* Quick Actions & Status */}
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
               <div className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-[#EBF3EF] border border-[#D5E5DE] text-[11px] font-semibold text-[#3D5A4E]">
                 <Calendar className="w-3.5 h-3.5 text-[#236B50]" />
                 <span>Today: {todayDisplayStr}</span>
@@ -810,11 +815,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPresentationModalOpen(true)}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] border border-[#D5E5DE] text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="flex items-center justify-center space-x-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl sm:rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] border border-[#D5E5DE] text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 title="View or Download Complete System Features Presentation PDF"
               >
                 <FileText className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
-                <span>Presentation PDF</span>
+                <span className="hidden sm:inline">Presentation PDF</span>
+                <span className="sm:hidden text-[11px]">Deck</span>
               </button>
 
               {/* Real-time Notification Bell */}
@@ -822,7 +828,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen(!notificationsOpen)}
-                  className="relative p-2 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] transition-colors cursor-pointer"
+                  className="relative min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl sm:rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] transition-colors cursor-pointer flex items-center justify-center"
                   title="Workflow Notifications"
                   aria-label="Workflow Notifications"
                 >
@@ -836,7 +842,7 @@ export default function App() {
 
                 {/* Notifications Dropdown Popover */}
                 {notificationsOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-3xl shadow-2xl border border-[#D5E5DE] p-4 z-50 space-y-3 animate-in fade-in duration-150">
+                  <div className="fixed sm:absolute left-2 right-2 sm:left-auto top-14 sm:top-auto sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-3xl shadow-2xl border border-[#D5E5DE] p-4 z-50 space-y-3 animate-in fade-in duration-150">
                     <div className="flex items-center justify-between pb-2 border-b border-[#E2ECE7]">
                       <div className="flex items-center space-x-2">
                         <Bell className="w-4 h-4 text-[#236B50]" />
@@ -996,7 +1002,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenNewBookingModal}
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  className="hidden sm:flex items-center space-x-1.5 px-4 py-2 rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
                   <span>New Booking</span>
@@ -1005,8 +1011,8 @@ export default function App() {
             </div>
           </header>
 
-          {/* Main Tab Content */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {/* Main Tab Content (bottom clearance on mobile for thumb-zone bar) */}
+          <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8">
             {activeTab === 'dashboard' && (
               <Dashboard
                 bookings={bookings}

@@ -1538,7 +1538,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           {currentUser.permissions.canManageBookings && (
             <button
               onClick={openCreateModal}
-              className="flex items-center space-x-2 px-5 py-2.5 rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all self-start md:self-auto cursor-pointer"
+              className="flex items-center justify-center space-x-2 px-5 py-3 sm:py-2.5 min-h-[44px] w-full sm:w-auto rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all self-start md:self-auto cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>+ Register Banquet Party</span>
@@ -1549,11 +1549,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         {/* Primary Tabs Navigation */}
         <div className="mt-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2ECE7] pb-3">
-            <div className="inline-flex p-1 bg-[#F2F7F5] rounded-2xl border border-[#D5E5DE] max-w-full overflow-x-auto">
+            <div className="flex items-center gap-1 p-1 bg-[#F2F7F5] rounded-2xl border border-[#D5E5DE] max-w-full w-full sm:w-auto overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setMainTab('scheduled')}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 ${
+                className={`px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 whitespace-nowrap ${
                   mainTab === 'scheduled'
                     ? 'bg-[#236B50] text-white shadow-xs'
                     : 'text-[#486356] hover:bg-white'
@@ -1571,7 +1571,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setMainTab('availability')}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 ${
+                className={`px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 whitespace-nowrap ${
                   mainTab === 'availability'
                     ? 'bg-[#236B50] text-white shadow-xs'
                     : 'text-[#486356] hover:bg-white'
@@ -1584,14 +1584,14 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setMainTab('costed')}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 ${
+                className={`px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 whitespace-nowrap ${
                   mainTab === 'costed'
                     ? 'bg-purple-800 text-white shadow-xs'
                     : 'text-purple-950 hover:bg-white'
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Completed & Costed</span>
+                <span>Completed &amp; Costed</span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                   mainTab === 'costed' ? 'bg-white text-purple-950' : 'bg-purple-200 text-purple-950'
                 }`}>
@@ -1602,7 +1602,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setMainTab('cancelled')}
-                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 ${
+                className={`px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center space-x-2 shrink-0 whitespace-nowrap ${
                   mainTab === 'cancelled'
                     ? 'bg-rose-700 text-white shadow-xs'
                     : 'text-rose-800 hover:bg-white'
@@ -1646,14 +1646,14 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           <div className="mt-4 space-y-3">
             {/* Primary Row: Search + Hall Dropdown + Date-Range Quick Toggle */}
             <div className="flex flex-col xl:flex-row xl:items-center gap-3">
-              <div className="relative flex-1 min-w-[220px]">
-                <Search className="w-4 h-4 text-[#5A6F66] absolute left-3.5 top-3" />
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-[#5A6F66] absolute left-3.5 top-3.5 sm:top-3" />
                 <input
                   type="text"
                   placeholder="Search by client, BEO number, hall..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl pl-10 pr-4 py-2.5 text-xs text-[#192A24] placeholder-[#7D948A] focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl pl-10 pr-4 py-2.5 text-xs text-[#192A24] placeholder-[#7D948A] focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50]"
                 />
               </div>
 
@@ -1663,7 +1663,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     aria-label="Filter bookings by hall"
                     value={hallFilter}
                     onChange={(e) => handleHallFilterChange(e.target.value)}
-                    className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50] cursor-pointer"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50] cursor-pointer"
                   >
                     <option value="All">Hall: All</option>
                     <option value="First Floor Big Hall">First Floor Big Hall</option>
@@ -1675,7 +1675,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 <div
                   role="group"
                   aria-label="Filter bookings by date range"
-                  className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#F2F7F5] border border-[#D5E5DE] rounded-2xl"
+                  className="flex items-center gap-1 p-1 bg-[#F2F7F5] border border-[#D5E5DE] rounded-2xl w-full sm:w-auto overflow-x-auto no-scrollbar"
                 >
                   {(
                     [
@@ -1689,7 +1689,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                       key={option.id}
                       type="button"
                       onClick={() => setDateRangeFilter(option.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                      className={`px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                         dateRangeFilter === option.id
                           ? 'bg-[#236B50] text-white shadow-xs'
                           : 'text-[#486356] hover:bg-white'
@@ -1701,7 +1701,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
 
                 {dateRangeFilter === 'specific_month' && (
-                  <div className="flex items-center space-x-1.5 bg-[#F6FAF8] border border-[#236B50]/40 rounded-2xl px-3 py-1.5">
+                  <div className="flex items-center space-x-1.5 bg-[#F6FAF8] border border-[#236B50]/40 rounded-2xl px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 w-full sm:w-auto">
                     <Calendar className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
                     <input
                       type="month"
@@ -1712,7 +1712,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                           setSelectedFilterMonth(e.target.value);
                         }
                       }}
-                      className="bg-transparent text-xs font-bold text-[#192A24] focus:outline-none cursor-pointer"
+                      className="bg-transparent text-xs font-bold text-[#192A24] focus:outline-none cursor-pointer w-full"
                     />
                   </div>
                 )}
@@ -1720,13 +1720,13 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
             </div>
 
             {/* Secondary Row: Branch, Status, Sort */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
               <div>
                 <select
                   aria-label="Filter bookings by branch"
                   value={branchFilter}
                   onChange={(e) => setBranchFilter(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
                 >
                   <option value="all">All Branches</option>
                   <option value="CPH1">CPH1</option>
@@ -1739,7 +1739,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   aria-label="Filter bookings by status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
                 >
                   <option value="all">All Statuses</option>
                   <option value="confirmed">Confirmed</option>
@@ -1755,7 +1755,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   aria-label="Sort bookings"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
+                  className="w-full min-h-[44px] sm:min-h-0 bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
                 >
                   <option value="event_date_soonest">Sort: Event Date (Ending Soonest First)</option>
                   <option value="event_date_latest">Sort: Event Date (Furthest First)</option>
@@ -1917,8 +1917,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
             </div>
 
             {/* Visual Calendar Grid for the Month */}
-            <div className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-[#E2ECE7]">
+            <div className="bg-white border border-[#E2ECE7] rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2ECE7]">
                 <h3 className="text-sm font-extrabold text-[#192A24] flex items-center space-x-2">
                   <CalendarDays className="w-4 h-4 text-[#236B50]" />
                   <span>Calendar Grid: {monthName}</span>
@@ -1935,98 +1935,107 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
               </div>
 
-              {/* Day-of-week header */}
-              <div className="grid grid-cols-7 gap-2 text-center text-xs font-bold text-[#5A6F66]">
-                <div>Sun</div>
-                <div>Mon</div>
-                <div>Tue</div>
-                <div>Wed</div>
-                <div>Thu</div>
-                <div>Fri</div>
-                <div>Sat</div>
+              <div className="md:hidden text-[11px] font-bold text-[#5A6F66] flex items-center justify-between bg-[#F6FAF8] px-3 py-1.5 rounded-xl border border-[#DCE8E2]">
+                <span>&larr; Swipe calendar horizontally to inspect all 7 days</span>
+                <span className="font-mono text-[#236B50]">Sun–Sat</span>
               </div>
 
-              {/* Day cells */}
-              <div className="grid grid-cols-7 gap-2">
-                {Array.from({ length: firstDayOfWeek }).map((_, i) => (
-                  <div key={`empty-${i}`} className="min-h-[90px] rounded-2xl bg-slate-50/50 border border-dashed border-slate-200/60 p-2 opacity-30" />
-                ))}
+              <div className="overflow-x-auto no-scrollbar -mx-2 px-2">
+                <div className="min-w-[660px] space-y-2">
+                  {/* Day-of-week header */}
+                  <div className="grid grid-cols-7 gap-2 text-center text-xs font-bold text-[#5A6F66]">
+                    <div>Sun</div>
+                    <div>Mon</div>
+                    <div>Tue</div>
+                    <div>Wed</div>
+                    <div>Thu</div>
+                    <div>Fri</div>
+                    <div>Sat</div>
+                  </div>
 
-                {Array.from({ length: daysInMonth }).map((_, i) => {
-                  const dayNum = i + 1;
-                  const dateStr = `${availabilityMonth}-${String(dayNum).padStart(2, '0')}`;
-                  const partiesOnDay = bookedDaysMap.get(dayNum) || [];
-                  const isBooked = partiesOnDay.length > 0;
+                  {/* Day cells */}
+                  <div className="grid grid-cols-7 gap-2">
+                    {Array.from({ length: firstDayOfWeek }).map((_, i) => (
+                      <div key={`empty-${i}`} className="min-h-[90px] rounded-2xl bg-slate-50/50 border border-dashed border-slate-200/60 p-2 opacity-30" />
+                    ))}
 
-                  return (
-                    <div
-                      key={dayNum}
-                      className={`min-h-[100px] rounded-2xl p-2.5 transition-all flex flex-col justify-between border ${
-                        isBooked
-                          ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-100/60 shadow-xs'
-                          : 'bg-[#F9FCFA] border-emerald-200/80 hover:bg-emerald-50/70 hover:border-emerald-400'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-black rounded-full w-6 h-6 flex items-center justify-center font-mono ${
-                          isBooked ? 'bg-amber-500 text-white' : 'text-[#192A24]'
-                        }`}>
-                          {dayNum}
-                        </span>
-                        <span className={`text-[10px] font-black uppercase px-1.5 py-0.2 rounded ${
-                          isBooked ? 'bg-amber-200 text-amber-950 font-bold' : 'text-emerald-700 font-bold'
-                        }`}>
-                          {isBooked ? 'Booked' : 'Free'}
-                        </span>
-                      </div>
+                    {Array.from({ length: daysInMonth }).map((_, i) => {
+                      const dayNum = i + 1;
+                      const dateStr = `${availabilityMonth}-${String(dayNum).padStart(2, '0')}`;
+                      const partiesOnDay = bookedDaysMap.get(dayNum) || [];
+                      const isBooked = partiesOnDay.length > 0;
 
-                      <div className="my-1 flex-1 flex flex-col justify-center">
-                        {isBooked ? (
-                          partiesOnDay.map(party => (
-                            <button
-                              key={party.id}
-                              type="button"
-                              onClick={() => setSelectedPartyForDetails(party)}
-                              className="text-left w-full p-1.5 rounded-xl bg-white border border-amber-300 shadow-2xs hover:bg-amber-50 transition-all cursor-pointer group text-xs my-0.5"
-                              title="Touch to view details or cancel"
-                            >
-                              {/* STRICT REQUIREMENT: Name and date only */}
-                              <div className="font-extrabold text-[#192A24] truncate group-hover:text-[#236B50]">
-                                {party.clientName}
-                              </div>
-                              <div className="text-[10px] font-mono text-amber-900 font-semibold truncate">
-                                {party.eventDate}
-                              </div>
-                            </button>
-                          ))
-                        ) : (
-                          <div className="text-center py-1">
-                            <span className="text-[11px] text-emerald-700 font-semibold block">Available</span>
+                      return (
+                        <div
+                          key={dayNum}
+                          className={`min-h-[100px] rounded-2xl p-2.5 transition-all flex flex-col justify-between border ${
+                            isBooked
+                              ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-100/60 shadow-xs'
+                              : 'bg-[#F9FCFA] border-emerald-200/80 hover:bg-emerald-50/70 hover:border-emerald-400'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className={`text-xs font-black rounded-full w-6 h-6 flex items-center justify-center font-mono ${
+                              isBooked ? 'bg-amber-500 text-white' : 'text-[#192A24]'
+                            }`}>
+                              {dayNum}
+                            </span>
+                            <span className={`text-[10px] font-black uppercase px-1.5 py-0.2 rounded ${
+                              isBooked ? 'bg-amber-200 text-amber-950 font-bold' : 'text-emerald-700 font-bold'
+                            }`}>
+                              {isBooked ? 'Booked' : 'Free'}
+                            </span>
                           </div>
-                        )}
-                      </div>
 
-                      <div>
-                        {isBooked ? (
-                          <span className="text-[9px] text-[#5A6F66] font-bold block text-center">
-                            Touch for details
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              openCreateModal();
-                              setFormEventDate(dateStr);
-                            }}
-                            className="w-full py-1 text-[10px] font-bold text-[#236B50] hover:bg-[#236B50] hover:text-white rounded-lg transition-colors cursor-pointer border border-[#236B50]/30"
-                          >
-                            + Book
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                          <div className="my-1 flex-1 flex flex-col justify-center">
+                            {isBooked ? (
+                              partiesOnDay.map(party => (
+                                <button
+                                  key={party.id}
+                                  type="button"
+                                  onClick={() => setSelectedPartyForDetails(party)}
+                                  className="text-left w-full p-1.5 rounded-xl bg-white border border-amber-300 shadow-2xs hover:bg-amber-50 transition-all cursor-pointer group text-xs my-0.5"
+                                  title="Touch to view details or cancel"
+                                >
+                                  {/* STRICT REQUIREMENT: Name and date only */}
+                                  <div className="font-extrabold text-[#192A24] truncate group-hover:text-[#236B50]">
+                                    {party.clientName}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-amber-900 font-semibold truncate">
+                                    {party.eventDate}
+                                  </div>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="text-center py-1">
+                                <span className="text-[11px] text-emerald-700 font-semibold block">Available</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            {isBooked ? (
+                              <span className="text-[9px] text-[#5A6F66] font-bold block text-center">
+                                Touch for details
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  openCreateModal();
+                                  setFormEventDate(dateStr);
+                                }}
+                                className="w-full py-1.5 text-[10px] font-bold text-[#236B50] hover:bg-[#236B50] hover:text-white rounded-lg transition-colors cursor-pointer border border-[#236B50]/30"
+                              >
+                                + Book
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2996,8 +3005,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         const outstanding = summary.balanceToPay;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] space-y-5 p-6">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+            <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[94dvh] sm:max-h-[92vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] space-y-5 p-4 sm:p-6">
               {/* Header */}
               <div className="flex items-start justify-between pb-3 border-b border-[#E2ECE7]">
                 <div>
@@ -3402,8 +3411,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           PAYMENT TRACKING MODAL (High Priority: Individual Advance & Balance Records)
           ========================================================================= */}
       {paymentModalBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-emerald-200 space-y-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[94dvh] sm:max-h-[92vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-emerald-200 space-y-5">
             <div className="flex items-start justify-between pb-3 border-b border-emerald-100">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
@@ -3694,26 +3703,27 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
       {/* Create / Edit Booking Modal */}
       {bookingModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[94vh] overflow-y-auto shadow-2xl border border-[#D5E5DE]">
-            <div className="sticky top-0 z-10 px-6 py-4 bg-[#F6FAF8] border-b border-[#E2ECE7] flex items-center justify-between">
-              <div>
-                <h3 className="font-extrabold text-[#192A24] text-lg">
-                  {editingBooking ? 'Edit Banquet Booking & Costing' : 'Register Banquet Party & Costing Agreement'}
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[95dvh] sm:max-h-[94vh] overflow-y-auto shadow-2xl border border-[#D5E5DE]">
+            <div className="sticky top-0 z-10 px-4 sm:px-6 py-3.5 sm:py-4 bg-[#F6FAF8] border-b border-[#E2ECE7] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-[#192A24] text-base sm:text-lg truncate">
+                  {editingBooking ? 'Edit Banquet Booking & Costing' : 'Register Banquet Party & Agreement'}
                 </h3>
-                <p className="text-xs text-[#5A6F66]">
-                  Editable anytime before the party ends or before generating the Function Prospectus paper.
+                <p className="text-[11px] sm:text-xs text-[#5A6F66] truncate">
+                  Editable anytime before the party ends or generating Function Prospectus paper.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setBookingModalOpen(false)}
-                className="text-[#5A6F66] hover:text-[#192A24] p-1.5 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+                className="text-[#5A6F66] hover:text-[#192A24] p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitForm} className="p-6 space-y-6">
+            <form onSubmit={handleSubmitForm} className="p-4 sm:p-6 space-y-6">
               
               {/* Branch Selection & Hall Venue */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-[#F6FAF8] rounded-2xl border border-[#E2ECE7]">
@@ -4926,32 +4936,32 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
               )}
 
-              {/* Form Buttons */}
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[#E2ECE7]">
+              {/* Form Buttons (sticky on mobile thumb zone) */}
+              <div className="sticky bottom-0 z-10 -mx-4 sm:mx-0 px-4 sm:px-0 py-3 sm:pt-3 sm:pb-0 bg-white/95 backdrop-blur-xs border-t border-[#E2ECE7] grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-end gap-2.5 sm:gap-3">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setFormValidationErrors([]);
-                    setBookingModalOpen(false);
-                  }}
-                  className="px-5 py-2.5 bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#284B3D] text-xs font-bold rounded-full transition-colors cursor-pointer"
+                  type="submit"
+                  className="order-1 sm:order-3 w-full sm:w-auto px-6 py-3 sm:py-2.5 min-h-[44px] bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white text-xs font-extrabold rounded-full shadow-md transition-all cursor-pointer"
                 >
-                  Cancel
+                  {editingBooking ? 'Save Changes' : 'Confirm & Register Booking'}
                 </button>
                 <button
                   type="button"
                   onClick={() => submitBookingForm(undefined, true)}
-                  className="px-5 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold rounded-full transition-all cursor-pointer flex items-center space-x-1.5"
+                  className="order-2 sm:order-2 w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold rounded-full transition-all cursor-pointer flex items-center justify-center space-x-1.5"
                   title="Save and open Function Prospectus preview to verify details before printing or downloading"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>{editingBooking ? 'Save & Preview Prospectus' : 'Save & Check Prospectus Paper'}</span>
                 </button>
                 <button
-                  type="submit"
-                  className="px-6 py-2.5 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white text-xs font-extrabold rounded-full shadow-md transition-all cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    setFormValidationErrors([]);
+                    setBookingModalOpen(false);
+                  }}
+                  className="order-3 sm:order-1 w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#284B3D] text-xs font-bold rounded-full transition-colors cursor-pointer"
                 >
-                  {editingBooking ? 'Save Changes' : 'Confirm & Register Booking'}
+                  Cancel
                 </button>
               </div>
             </form>

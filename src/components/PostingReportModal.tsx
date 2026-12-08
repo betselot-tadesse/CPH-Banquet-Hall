@@ -38,6 +38,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
 }) => {
   const reportRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfMessage, setPdfMessage] = useState<string | null>(null);
   const entries = booking.chefPartyEntries || [];
   const guests = booking.guestCount || 0;
   const foodPricePerGuest = booking.foodPricePerGuestCharged || 0;
@@ -146,74 +147,92 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
   const handleDownloadPdf = async () => {
     if (!reportRef.current || isDownloadingPdf) return;
     setIsDownloadingPdf(true);
+    setPdfMessage(null);
     try {
-      await downloadElementAsPdf(reportRef.current, `${postingReportNum}.pdf`, {
-        margin: 8,
+      const ok = await downloadElementAsPdf(reportRef.current, `${postingReportNum}.pdf`, {
+        margin: [6, 6, 6, 6],
         filename: `${postingReportNum}.pdf`,
+        orientation: 'portrait',
+        format: 'a4',
       });
-    } catch (err) {
-      console.error('PDF download error:', err);
-      window.print();
+      setPdfMessage(
+        ok
+          ? `Downloaded A4 Portrait PDF: ${postingReportNum}.pdf`
+          : 'Auto-download did not finish — use Print -> Save as PDF.'
+      );
     } finally {
       setIsDownloadingPdf(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[96vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8 flex flex-col space-y-6">
+    <div className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[95dvh] sm:max-h-[96vh] overflow-y-auto shadow-2xl border border-slate-200 p-4 sm:p-8 flex flex-col space-y-5 sm:space-y-6">
         
         {/* Top Control Bar */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-800 flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5" />
+        <div className="flex flex-col gap-3 pb-4 border-b border-slate-200 print:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center space-x-3 min-w-0">
+              <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-800 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-black uppercase tracking-wider bg-purple-700 text-white px-2.5 py-0.5 rounded-full">
+                  General Ledger Posting Report
+                </span>
+                <h2 className="text-base sm:text-lg font-black text-slate-900 mt-0.5 truncate">
+                  Official Banquet Costing &amp; Journal Entry
+                </h2>
+              </div>
             </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider bg-purple-700 text-white px-2.5 py-0.5 rounded-full">
-                General Ledger Posting Report
-              </span>
-              <h2 className="text-lg font-black text-slate-900 mt-0.5">
-                Official Banquet Costing &amp; Accounting Journal Entry
-              </h2>
-            </div>
-          </div>
 
-          <div className="flex items-center space-x-2">
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isDownloadingPdf}
-              className="px-3.5 py-2 bg-purple-800 hover:bg-purple-900 active:scale-95 text-white text-xs font-black rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-              title="Download official General Ledger Posting Report as PDF"
-            >
-              <Download className="w-3.5 h-3.5 text-purple-200" />
-              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer shadow-2xs"
-              title="Download CSV Posting Journal"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-600" />
-              <span>Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="px-4 py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-95 text-white text-xs font-bold rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer shadow-sm"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print</span>
-            </button>
             <button
               onClick={onClose}
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close posting report"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="flex-1 sm:flex-none px-4 min-h-[44px] sm:min-h-0 sm:py-2 bg-purple-800 hover:bg-purple-900 active:scale-95 text-white text-xs font-black rounded-xl transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+              title="Download official General Ledger Posting Report as A4 Portrait PDF"
+            >
+              <Download className="w-4 h-4 text-purple-200" />
+              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download A4 PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-2xs"
+              title="Download CSV Posting Journal"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-600" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-4 min-h-[44px] sm:min-h-0 sm:py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-95 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print</span>
+            </button>
+          </div>
+
+          {pdfMessage && (
+            <div className="px-3 py-2 rounded-xl bg-purple-50 border border-purple-200 text-purple-950 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{pdfMessage}</span>
+              <button type="button" onClick={() => setPdfMessage(null)} className="underline text-[11px] font-bold cursor-pointer">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Printable Document Body */}

@@ -1,12 +1,34 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: #CFE5DC;
     color: #192A24;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     min-height: 100vh;
+    overflow-x: hidden;
   }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Custom Scrollbar for dashboard containers */
@@ -33,6 +55,11 @@
   }
 
   @page presentation-landscape {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+
+  @page report-landscape {
     size: A4 landscape;
     margin: 6mm;
   }
@@ -85,6 +112,10 @@
   .presentation-slide-page {
     page: presentation-landscape;
     min-height: 185mm !important;
+  }
+
+  .yearly-landscape-page {
+    page: report-landscape;
   }
 
   .page-break {

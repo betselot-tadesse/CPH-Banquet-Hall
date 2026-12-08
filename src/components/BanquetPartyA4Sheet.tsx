@@ -215,6 +215,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
 
   const printableContainerRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   const totalFoodCost = !booking.hasFoodFromHotel
     ? 0
@@ -233,30 +234,42 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
     window.print();
   };
 
-  const handleDownloadPdf = () => {
-    // Dynamically set clean document title so browser's native 'Save as PDF' uses this filename
+  const handleDownloadPdf = async () => {
+    if (isDownloadingPdf) return;
     if (!isBalanceSettled && activePreviewPage !== 3) {
-      setLockedTabNotice(`⚠️ BEO is locked: Outstanding balance of ${formatCurrency(balanceToPay)} must be settled by Francis first. Printing Function Prospectus instead.`);
+      setLockedTabNotice(`⚠️ BEO is locked: Outstanding balance of ${formatCurrency(balanceToPay)} must be settled by Francis first. Switched to Function Prospectus.`);
       setActivePreviewPage(3);
       return;
     }
 
-    const originalTitle = document.title;
+    if (!printableContainerRef.current) return;
     const isFp = activePreviewPage === 3;
     const isTwoPage = activePreviewPage === 'final_2page';
     const cleanClient = (booking.clientName || 'Banquet').replace(/[^a-zA-Z0-9_-]/g, '_');
-    const docName = isFp 
-      ? `${booking.bookingNumber}-${cleanClient}-Function_Prospectus` 
+    const docName = isFp
+      ? `${booking.bookingNumber}-${cleanClient}-Function_Prospectus.pdf`
       : isTwoPage
-      ? `${booking.bookingNumber}-${cleanClient}-Final_2Page_BEO_Costing`
-      : `${booking.bookingNumber}-${cleanClient}-BEO_Page${activePreviewPage}`;
+      ? `${booking.bookingNumber}-${cleanClient}-Final_2Page_BEO_Costing.pdf`
+      : `${booking.bookingNumber}-${cleanClient}-BEO_Page${activePreviewPage}.pdf`;
 
-    document.title = docName;
-    window.print();
-
-    setTimeout(() => {
-      document.title = originalTitle;
-    }, 2000);
+    setIsDownloadingPdf(true);
+    setPdfNotice(null);
+    try {
+      const ok = await downloadElementAsPdf(printableContainerRef.current, docName, {
+        filename: docName,
+        orientation: 'portrait',
+        format: 'a4',
+        unit: 'mm',
+        margin: [6, 6, 6, 6],
+      });
+      setPdfNotice(
+        ok
+          ? `Downloaded A4 Portrait PDF: ${docName}`
+          : 'Could not auto-download PDF — please use Print -> Save as PDF.'
+      );
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const handleQuickSettleBalance = () => {
@@ -448,68 +461,78 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static print:z-auto">
-      <div className="bg-[#F8FAF9] border border-[#D5E5DE] rounded-3xl w-full max-w-5xl max-h-[96vh] overflow-y-auto shadow-2xl print:border-none print:shadow-none print:max-h-none print:w-full print:bg-white print:text-black">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static print:z-auto">
+      <div className="bg-[#F8FAF9] border border-[#D5E5DE] rounded-t-3xl sm:rounded-3xl w-full max-w-5xl max-h-[95dvh] sm:max-h-[96vh] overflow-y-auto shadow-2xl print:border-none print:shadow-none print:max-h-none print:w-full print:bg-white print:text-black">
         
         {/* Top Control Header (Hidden when printing) */}
-        <div className="sticky top-0 z-20 px-6 py-4 bg-white/95 backdrop-blur-md border-b border-[#E2ECE7] flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center space-x-3">
-            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center border ${
-              !isBalanceSettled
-                ? 'bg-rose-100 text-rose-900 border-rose-300'
-                : !isArunCostingDone 
-                ? 'bg-amber-100 text-amber-900 border-amber-300' 
-                : 'bg-[#E8F5EE] text-[#236B50] border-[#C5E5D5]'
-            }`}>
-              {!isBalanceSettled ? (
-                <Lock className="w-5 h-5 text-rose-700" />
-              ) : !isArunCostingDone ? (
-                <Sparkles className="w-5 h-5 text-amber-700" />
-              ) : (
-                <FileText className="w-5 h-5" />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="font-extrabold text-[#192A24] text-base sm:text-lg font-['Plus_Jakarta_Sans']">
-                  {!isBalanceSettled 
-                    ? 'Function Prospectus (BEO Locked — Settle Balance First)' 
-                    : !isArunCostingDone 
-                    ? 'BEO Summary (Pre-Costing — Balance Settled)' 
-                    : 'Banquet Event Order & Final Costing (100% Cleared)'}
-                </h2>
+        <div className="sticky top-0 z-20 px-3 sm:px-6 py-3 sm:py-4 bg-white/95 backdrop-blur-md border-b border-[#E2ECE7] flex flex-col gap-2.5 print:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center space-x-2.5 min-w-0">
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center border shrink-0 ${
+                !isBalanceSettled
+                  ? 'bg-rose-100 text-rose-900 border-rose-300'
+                  : !isArunCostingDone 
+                  ? 'bg-amber-100 text-amber-900 border-amber-300' 
+                  : 'bg-[#E8F5EE] text-[#236B50] border-[#C5E5D5]'
+              }`}>
                 {!isBalanceSettled ? (
-                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 flex items-center space-x-1">
-                    <Lock className="w-2.5 h-2.5" />
-                    <span>BEO Locked ({formatCurrency(balanceToPay)} Due)</span>
-                  </span>
+                  <Lock className="w-4.5 h-4.5 text-rose-700" />
                 ) : !isArunCostingDone ? (
-                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center space-x-1">
-                    <CheckCircle2 className="w-2.5 h-2.5 text-amber-700" />
-                    <span>Balance Settled • Awaiting Arun</span>
-                  </span>
+                  <Sparkles className="w-4.5 h-4.5 text-amber-700" />
                 ) : (
-                  <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center space-x-1">
-                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700" />
-                    <span>BEO Ready & Downloadable</span>
-                  </span>
+                  <FileText className="w-4.5 h-4.5" />
                 )}
               </div>
-              <p className="text-xs text-[#5A6F66]">
-                {booking.bookingNumber} • {booking.clientName} ({guests} Guests{(booking.venueFloor || booking.hallName) ? `, ${booking.venueFloor || booking.hallName}` : ''})
-              </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h2 className="font-extrabold text-[#192A24] text-sm sm:text-lg font-['Plus_Jakarta_Sans'] truncate">
+                    {!isBalanceSettled 
+                      ? 'Function Prospectus (BEO Locked)' 
+                      : !isArunCostingDone 
+                      ? 'BEO Summary (Balance Settled)' 
+                      : 'Banquet Event Order & Costing'}
+                  </h2>
+                  {!isBalanceSettled ? (
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 border border-rose-300 flex items-center space-x-1 shrink-0">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>{formatCurrency(balanceToPay)} Due</span>
+                    </span>
+                  ) : !isArunCostingDone ? (
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center space-x-1 shrink-0">
+                      <CheckCircle2 className="w-2.5 h-2.5 text-amber-700" />
+                      <span>Settled • Awaiting Arun</span>
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center space-x-1 shrink-0">
+                      <CheckCircle2 className="w-2.5 h-2.5 text-emerald-700" />
+                      <span>BEO Ready</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] sm:text-xs text-[#5A6F66] truncate">
+                  {booking.bookingNumber} • {booking.clientName} ({guests} Guests{(booking.venueFloor || booking.hallName) ? `, ${booking.venueFloor || booking.hallName}` : ''})
+                </p>
+              </div>
             </div>
+
+            <button
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 text-[#5A6F66] hover:text-[#192A24] p-2 rounded-xl hover:bg-[#EBF3EF] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close document preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Page preview switcher */}
-            <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex text-xs font-semibold">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            {/* Page preview switcher (horizontal scroll on narrow phones) */}
+            <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex overflow-x-auto no-scrollbar text-xs font-semibold">
               <button
                 onClick={() => {
                   setActivePreviewPage(3);
                   setLockedTabNotice(null);
                 }}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer ${
+                className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0 ${
                   activePreviewPage === 3
                     ? 'bg-[#EAB308] text-slate-950 font-black shadow-xs'
                     : 'text-[#3D5A4E] hover:text-[#192A24]'
@@ -517,7 +540,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                 title="Function Prospectus (FP Sheet): Operational sheet used before balance settlement"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-800" />
-                <span>Function Prospectus (Client)</span>
+                <span>Function Prospectus</span>
               </button>
 
               {canViewCostingOrProfit && (
@@ -534,7 +557,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                     setActivePreviewPage('final_2page');
                     setLockedTabNotice(null);
                   }}
-                  className={`px-3 py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer ${
+                  className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0 ${
                     !isBalanceSettled || !isArunCostingDone
                       ? 'opacity-60 text-slate-400 hover:text-slate-600'
                       : activePreviewPage === 'final_2page'
@@ -545,7 +568,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                 >
                   {(!isBalanceSettled || !isArunCostingDone) && <Lock className="w-3 h-3 text-slate-400" />}
                   <FileText className="w-3.5 h-3.5" />
-                  <span>Final 2-Page PDF (BEO + Costing)</span>
+                  <span>Final 2-Page PDF</span>
                 </button>
               )}
 
@@ -558,7 +581,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                   setActivePreviewPage(1);
                   setLockedTabNotice(null);
                 }}
-                className={`px-3 py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer ${
+                className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0 ${
                   !isBalanceSettled
                     ? 'opacity-60 text-slate-400 hover:text-slate-600'
                     : activePreviewPage === 1
@@ -585,7 +608,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                     setActivePreviewPage(2);
                     setLockedTabNotice(null);
                   }}
-                  className={`px-3 py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer ${
+                  className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer whitespace-nowrap shrink-0 ${
                     !isBalanceSettled || !isArunCostingDone
                       ? 'opacity-60 text-slate-400 hover:text-slate-600'
                       : activePreviewPage === 2
@@ -600,54 +623,59 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
               )}
             </div>
 
-            {/* Edit Details Before Generating Prospectus (available pre-party while unlocked) */}
-            {canEditBeforePartyEnds && (
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Edit Details Before Generating Prospectus */}
+              {canEditBeforePartyEnds && (
+                <button
+                  type="button"
+                  onClick={openQuickEditPanel}
+                  className={`flex items-center justify-center space-x-1.5 px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border whitespace-nowrap ${
+                    showQuickEdit
+                      ? 'bg-[#236B50] text-white border-[#236B50]'
+                      : 'bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] border-[#C5E5D5]'
+                  }`}
+                  title="Fix any booking or prospectus details before party ends"
+                >
+                  <Edit className="w-3.5 h-3.5" />
+                  <span>{showQuickEdit ? 'Close' : 'Edit'}</span>
+                </button>
+              )}
+
+              {/* Direct Print button */}
+              <button
+                onClick={handlePrint}
+                className="flex items-center justify-center space-x-1.5 px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+                title="Prints directly (A4 Portrait)"
+              >
+                <Printer className="w-4 h-4 text-slate-600" />
+                <span className="hidden sm:inline">Print</span>
+              </button>
+
+              {/* Direct A4 PDF Download Button */}
               <button
                 type="button"
-                onClick={openQuickEditPanel}
-                className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-extrabold transition-all cursor-pointer border ${
-                  showQuickEdit
-                    ? 'bg-[#236B50] text-white border-[#236B50]'
-                    : 'bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] border-[#C5E5D5]'
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                className={`flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl font-black text-xs shadow-md transition-all cursor-pointer active:scale-98 disabled:opacity-60 whitespace-nowrap ${
+                  activePreviewPage === 3
+                    ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-amber-500/20'
+                    : 'bg-[#236B50] hover:bg-[#1C5740] text-white shadow-[#236B50]/20'
                 }`}
-                title="Fix any booking or prospectus details before party ends or before printing the prospectus paper"
               >
-                <Edit className="w-3.5 h-3.5" />
-                <span>{showQuickEdit ? 'Close Editor' : 'Edit Details'}</span>
+                <Download className="w-4 h-4 stroke-[2.5]" />
+                <span>{isDownloadingPdf ? 'Generating A4 PDF...' : 'Download A4 PDF'}</span>
               </button>
-            )}
-
-            {/* Download as PDF Button */}
-            <button
-              onClick={handleDownloadPdf}
-              className={`flex items-center space-x-1.5 px-4 py-2 rounded-full font-black text-xs shadow-md transition-all cursor-pointer active:scale-98 ${
-                activePreviewPage === 3
-                  ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-amber-500/20'
-                  : 'bg-[#236B50] hover:bg-[#1C5740] text-white shadow-[#236B50]/20'
-              }`}
-              title="Download as PDF: Opens browser print dialog specifically formatted for clean, professional A4 document output (Select 'Save as PDF')"
-            >
-              <Download className="w-4 h-4 stroke-[2.5]" />
-              <span>Download as PDF</span>
-            </button>
-
-            {/* Direct Print button */}
-            <button
-              onClick={handlePrint}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-all cursor-pointer shadow-2xs"
-              title="Prints directly using browser print dialog (A4 format)"
-            >
-              <Printer className="w-4 h-4 text-slate-600" />
-              <span>Print</span>
-            </button>
-
-            <button
-              onClick={onClose}
-              className="text-[#5A6F66] hover:text-[#192A24] p-1.5 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            </div>
           </div>
+
+          {pdfNotice && (
+            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{pdfNotice}</span>
+              <button type="button" onClick={() => setPdfNotice(null)} className="underline text-[11px] font-bold cursor-pointer">
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Inline Pre-Prospectus Correction Panel (Fix errors before generating FP / before party ends) */}
@@ -674,7 +702,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                       setShowQuickEdit(false);
                       onEditBooking(booking);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] text-xs font-bold cursor-pointer shrink-0 self-start sm:self-auto"
+                    className="px-3.5 py-2 min-h-[42px] sm:min-h-0 rounded-xl bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] text-xs font-bold cursor-pointer shrink-0 self-start sm:self-auto"
                   >
                     Open Full Booking &amp; Menu Form &rarr;
                   </button>
@@ -1073,16 +1101,16 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
                 <span className="text-[11px] text-emerald-800 font-semibold flex items-center space-x-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Unlocks BEO Sheet & stamps official clearance seal</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Unlocks BEO Sheet &amp; stamps official clearance seal</span>
                 </span>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setShowQuickSettle(false)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    className="px-4 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1090,10 +1118,10 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                     type="button"
                     onClick={handleQuickSettleBalance}
                     disabled={isSubmittingSettlement || settleAmount <= 0}
-                    className="px-5 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-black shadow-md flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-black shadow-md flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Confirm 100% Settlement & Unlock BEO</span>
+                    <span>Confirm 100% Settlement &amp; Unlock BEO</span>
                   </button>
                 </div>
               </div>

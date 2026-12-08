@@ -48,6 +48,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
 }) => {
   const deckRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadFeedback, setDownloadFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   if (!isOpen) return null;
 
@@ -62,8 +63,9 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
   const handleDownloadPdf = async () => {
     if (!deckRef.current || isDownloading) return;
     setIsDownloading(true);
+    setDownloadFeedback(null);
     try {
-      await downloadElementAsPdf(
+      const ok = await downloadElementAsPdf(
         deckRef.current,
         'Crystal-Plaza-Banquets-System-Presentation.pdf',
         {
@@ -74,6 +76,17 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           margin: [5, 5, 5, 5],
         }
       );
+      if (ok) {
+        setDownloadFeedback({
+          type: 'success',
+          message: 'Downloaded A4 Landscape PDF (Crystal-Plaza-Banquets-System-Presentation.pdf)',
+        });
+      } else {
+        setDownloadFeedback({
+          type: 'error',
+          message: 'Direct download did not complete — use Print Slides -> Save as PDF (A4 Landscape).',
+        });
+      }
     } finally {
       setIsDownloading(false);
     }
@@ -98,78 +111,101 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
       aria-label="System Features & Architecture Presentation PDF"
     >
       {/* Top Action Toolbar (Hidden when printing or exporting PDF) */}
-      <div className="bg-white border-b border-[#D5E5DE] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
-        <div className="flex items-center space-x-3">
-          <div className="w-9 h-9 rounded-xl bg-[#236B50] text-white flex items-center justify-center shrink-0">
-            <FileText className="w-4.5 h-4.5" />
+      <div className="bg-white border-b border-[#D5E5DE] px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col gap-2 shrink-0 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#236B50] text-white flex items-center justify-center shrink-0">
+              <FileText className="w-4.5 h-4.5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-[#192A24] leading-tight truncate">
+                System Presentation Deck &amp; Feature Guide
+              </h2>
+              <p className="text-[11px] text-[#5A6F66] font-medium truncate">
+                7 A4 Landscape Slides &middot; Complete Workflows, Formulas &amp; Role Controls
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-[#192A24] leading-tight">
-              System Presentation Deck &amp; Feature Guide
-            </h2>
-            <p className="text-[11px] text-[#5A6F66] font-medium">
-              7 A4 Landscape Slides &middot; Complete Architecture, Workflows, Formulas &amp; Role Controls
-            </p>
+
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center justify-center space-x-1.5 px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#F2F7F5] hover:bg-[#E5EFEA] text-[#192A24] border border-[#D5E5DE] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4 text-[#236B50]" />
+              <span className="hidden sm:inline">Print Slides</span>
+              <span className="sm:hidden">Print</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloading}
+              className="flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-60 text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isDownloading ? 'Generating A4 PDF...' : 'Download Presentation PDF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer flex items-center justify-center"
+              aria-label="Close presentation viewer"
+            >
+              <X className="w-4.5 h-4.5" />
+            </button>
           </div>
         </div>
 
-        {/* Quick Slide Jump Navigation */}
-        <div className="hidden xl:flex items-center gap-1 bg-[#F2F7F5] p-1 rounded-xl border border-[#DCE8E2]">
+        {/* Slide Jump Strip (Scrollable on mobile & tablet, compact bar on desktop) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {SLIDE_TITLES.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => scrollToSlide(s.id)}
-              className="px-2.5 py-1 text-[11px] font-bold text-[#3D5A4E] hover:text-[#192A24] hover:bg-white rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="px-2.5 py-1.5 text-[11px] font-bold text-[#3D5A4E] bg-[#F2F7F5] hover:text-[#192A24] hover:bg-[#E5EFEA] border border-[#DCE8E2] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {s.label}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center space-x-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[#F2F7F5] hover:bg-[#E5EFEA] text-[#192A24] border border-[#D5E5DE] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+        {downloadFeedback && (
+          <div
+            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 ${
+              downloadFeedback.type === 'success'
+                ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
+                : 'bg-amber-50 text-amber-900 border border-amber-200'
+            }`}
           >
-            <Printer className="w-4 h-4 text-[#236B50]" />
-            <span>Print Slides</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isDownloading}
-            className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-60 text-white text-xs font-extrabold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-4 h-4" />
-            <span>{isDownloading ? 'Generating PDF...' : 'Download Presentation PDF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer"
-            aria-label="Close presentation viewer"
-          >
-            <X className="w-4.5 h-4.5" />
-          </button>
-        </div>
+            <span>{downloadFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setDownloadFeedback(null)}
+              className="text-[11px] font-bold underline shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Scrollable A4 Landscape Slide Canvas */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-8 print:p-0 print:space-y-0 print:overflow-visible">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-8 space-y-6 sm:space-y-8 print:p-0 print:space-y-0 print:overflow-visible">
         <div
           ref={deckRef}
-          className="mx-auto max-w-[1120px] space-y-8 print:max-w-none print:space-y-0"
+          data-pdf-orientation="landscape"
+          className="mx-auto max-w-[1120px] space-y-6 sm:space-y-8 print:max-w-none print:space-y-0"
         >
           {/* ================================================================
               SLIDE 1: COVER & SYSTEM ARCHITECTURE OVERVIEW
           ================================================================ */}
           <section
             id="presentation-slide-1"
-            className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
+            className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-5 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-6">
               {/* Top Slide Header */}

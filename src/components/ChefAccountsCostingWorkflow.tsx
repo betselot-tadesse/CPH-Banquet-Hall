@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ChefHat, 
   Calculator, 
@@ -26,7 +26,9 @@ import {
   Boxes,
   Lock,
   ShieldAlert,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Download,
+  Printer
 } from 'lucide-react';
 import { 
   BookingEvent, 
@@ -48,6 +50,7 @@ import {
 } from '../utils/excelOcrParser';
 import { formatCurrency, formatPercent, calculateHallFixedCost, HALL_FIXED_COST_PER_HOUR } from '../utils/costCalculations';
 import { PostingReportModal } from './PostingReportModal';
+import { downloadElementAsPdf } from '../utils/pdfDownloader';
 
 interface ChefAccountsCostingWorkflowProps {
   booking: BookingEvent;
@@ -94,9 +97,35 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
   const [entries, setEntries] = useState<ChefPartyIngredientEntry[]>([]);
   const [chefNotes, setChefNotes] = useState<string>(booking.chefNotes || '');
   const [arunNotes, setArunNotes] = useState<string>(booking.arunAccountsNotes || '');
+  const chefStampRef = useRef<HTMLDivElement>(null);
+  const [isDownloadingStampPdf, setIsDownloadingStampPdf] = useState<boolean>(false);
+  const [stampPdfNotice, setStampPdfNotice] = useState<string | null>(null);
   const [showChefVoucherModal, setShowChefVoucherModal] = useState<boolean>(false);
   const [showPostingReportModal, setShowPostingReportModal] = useState<boolean>(false);
   const [selectedStockId, setSelectedStockId] = useState<string>('');
+
+  const handleDownloadChefStampPdf = async () => {
+    if (!chefStampRef.current || isDownloadingStampPdf) return;
+    setIsDownloadingStampPdf(true);
+    setStampPdfNotice(null);
+    const serial = booking.chefStampSerial || `CPH-CHEF-STAMP-${booking.bookingNumber.replace(/[^0-9]/g, '') || '2026-001'}`;
+    const filename = `${serial}.pdf`;
+    try {
+      const ok = await downloadElementAsPdf(chefStampRef.current, filename, {
+        filename,
+        orientation: 'portrait',
+        format: 'a4',
+        margin: [6, 6, 6, 6],
+      });
+      setStampPdfNotice(
+        ok
+          ? `Downloaded A4 Portrait PDF: ${filename}`
+          : 'Auto-download did not finish — use Print -> Save as PDF.'
+      );
+    } finally {
+      setIsDownloadingStampPdf(false);
+    }
+  };
 
   // Arun's Excel / OCR assistant state
   const [assistantTab, setAssistantTab] = useState<'excel' | 'paste' | 'ocr' | 'master'>('excel');
@@ -593,62 +622,65 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl w-full max-w-5xl max-h-[94vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] p-5 sm:p-7 flex flex-col space-y-5">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-5xl max-h-[95dvh] sm:max-h-[94vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] p-4 sm:p-7 flex flex-col space-y-4 sm:space-y-5">
         
         {/* =========================================================
             HEADER & PARTY BANNER
             ========================================================= */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#E2ECE7] gap-3">
-          <div className="flex items-center space-x-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center border border-[#C5E5D5] shadow-xs shrink-0">
-              <ChefHat className="w-6 h-6" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 sm:pb-4 border-b border-[#E2ECE7] gap-3">
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center border border-[#C5E5D5] shadow-xs shrink-0">
+              <ChefHat className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="font-extrabold text-[#192A24] text-lg sm:text-xl font-['Plus_Jakarta_Sans']">
-                  Banquet Food Costing & Accounts Audit
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="font-extrabold text-[#192A24] text-base sm:text-xl font-['Plus_Jakarta_Sans'] truncate">
+                  Banquet Food Costing &amp; Audit
                 </h2>
-                <span className="bg-[#EBF3EF] text-[#236B50] text-[10px] font-black px-2.5 py-0.5 rounded-full border border-[#D5E5DE]">
+                <span className="bg-[#EBF3EF] text-[#236B50] text-[10px] font-black px-2 py-0.5 rounded-full border border-[#D5E5DE] shrink-0">
                   Crystal Plaza Hotel
                 </span>
               </div>
-              <p className="text-xs text-[#5A6F66] mt-0.5">
-                Party Ref: <strong className="text-[#192A24]">{booking.bookingNumber}</strong> • Client: {booking.clientName} ({guests} Guests • {booking.buffetTier === '60_aed' ? '60 AED Buffet' : booking.buffetTier === '80_aed' ? '80 AED Buffet' : '100 AED Buffet'})
+              <p className="text-[11px] sm:text-xs text-[#5A6F66] mt-0.5 truncate">
+                Party Ref: <strong className="text-[#192A24]">{booking.bookingNumber}</strong> • {booking.clientName} ({guests} Guests)
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
-            {/* View A4 Sheet shortcut button */}
-            {onOpenA4Sheet && (
-              <button
-                type="button"
-                onClick={() => onOpenA4Sheet(booking)}
-                className="px-3.5 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer"
-                title="View Official 2-Page Banquet Sheet"
-              >
-                <FileText className="w-4 h-4" />
-                <span className="hidden md:inline">View 2-Page Sheet</span>
-              </button>
-            )}
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {/* View A4 Sheet shortcut button */}
+              {onOpenA4Sheet && (
+                <button
+                  type="button"
+                  onClick={() => onOpenA4Sheet(booking)}
+                  className="px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap"
+                  title="View Official 2-Page Banquet Sheet"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>2-Page Sheet</span>
+                </button>
+              )}
 
-            {/* View GL Posting Report button if completed */}
-            {(booking.costingStatus === 'costed_by_arun' || booking.postingReportGenerated) && (
-              <button
-                type="button"
-                onClick={() => setShowPostingReportModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 font-black text-xs flex items-center space-x-1.5 transition-all cursor-pointer shadow-2xs"
-                title="View Official General Ledger Posting Report with Dual Stamps"
-              >
-                <FileText className="w-4 h-4 text-purple-700" />
-                <span>📄 GL Posting Report</span>
-              </button>
-            )}
+              {/* View GL Posting Report button if completed */}
+              {(booking.costingStatus === 'costed_by_arun' || booking.postingReportGenerated) && (
+                <button
+                  type="button"
+                  onClick={() => setShowPostingReportModal(true)}
+                  className="px-3 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 font-black text-xs flex items-center space-x-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+                  title="View Official General Ledger Posting Report"
+                >
+                  <FileText className="w-4 h-4 text-purple-700" />
+                  <span>GL Report</span>
+                </button>
+              )}
+            </div>
 
             <button
               onClick={onClose}
-              className="text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              aria-label="Close costing workflow"
             >
               <X className="w-5 h-5" />
             </button>
@@ -658,22 +690,22 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
         {/* =========================================================
             ROLE PERSPECTIVE TOGGLE & WORKFLOW STEPS
             ========================================================= */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center bg-[#F4F8F6] p-3.5 rounded-2xl border border-[#E2ECE7]">
+        <div className="flex flex-col lg:grid lg:grid-cols-2 gap-3 lg:items-center bg-[#F4F8F6] p-3 sm:p-3.5 rounded-2xl border border-[#E2ECE7]">
           {/* Active Role Selector */}
-          <div className="flex items-center space-x-2">
-            <span className="text-xs font-bold text-[#5A6F66]">Active Role Perspective:</span>
-            <div className="inline-flex rounded-xl p-1 bg-white border border-[#D5E5DE] shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0">
+            <span className="text-[11px] font-bold text-[#5A6F66] shrink-0">Active Role:</span>
+            <div className="flex rounded-xl p-1 bg-white border border-[#D5E5DE] shadow-2xs overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setActiveRoleView('chef')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-none px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   activeRoleView === 'chef'
                     ? 'bg-[#236B50] text-white shadow-xs'
                     : 'text-[#486356] hover:text-[#192A24]'
                 }`}
               >
                 <ChefHat className="w-3.5 h-3.5" />
-                <span>Chef Karim (Kitchen Ingredients)</span>
+                <span>Chef Karim</span>
                 {!isChefRole && (
                   <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-200 text-amber-950">
                     Read-Only
@@ -693,7 +725,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   setActiveRoleView('accounts');
                 }}
                 disabled={currentUser.role === 'executive_chef'}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center space-x-1.5 transition-all ${
+                className={`flex-1 sm:flex-none px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center space-x-1.5 transition-all whitespace-nowrap shrink-0 ${
                   currentUser.role === 'executive_chef'
                     ? 'opacity-50 cursor-not-allowed text-slate-400 bg-slate-50'
                     : activeRoleView === 'accounts'
@@ -703,7 +735,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 title={currentUser.role === 'executive_chef' ? 'Restricted: Only Arun Kumar (Accounts) can enter prices' : 'View Accounts Pricing'}
               >
                 <Calculator className="w-3.5 h-3.5" />
-                <span>Arun Kumar (Accounts & Purchasing)</span>
+                <span>Arun (Accounts)</span>
                 {currentUser.role === 'executive_chef' && <span className="text-[10px]">🔒</span>}
               </button>
             </div>
@@ -958,9 +990,9 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 </div>
               </div>
 
-              {/* Quick-Click Stock Pills for Fast Party Logging */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-100">
-                <span className="text-[10px] font-black uppercase text-[#236B50] shrink-0 mr-1 flex items-center space-x-1">
+              {/* Quick-Click Stock Pills for Fast Party Logging (Horizontal scroll on mobile) */}
+              <div className="flex items-center gap-1.5 pt-2 border-t border-emerald-100 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
+                <span className="text-[10px] font-black uppercase text-[#236B50] shrink-0 mr-1 flex items-center space-x-1 whitespace-nowrap">
                   <span>Fast Add:</span>
                   {!isChefRole && <span className="text-slate-400 font-normal">(Chef only)</span>}
                 </span>
@@ -968,7 +1000,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Fresh Farm Chicken (Carton of 26 Bones/Pieces)', '1 carton')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -980,7 +1012,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Royal Heritage Basmati Rice', '6 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -992,7 +1024,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Red Cooking Onions', '5 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1004,7 +1036,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Fresh Red Tomatoes', '4 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1016,7 +1048,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Pure Sunflower Cooking Oil', '1 tin (15L)')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1028,7 +1060,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Arabic Spices & Biryani Masala Blend', '0.8 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1040,7 +1072,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Sea Salt & Coarse Table Salt', '1 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1052,7 +1084,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Fresh Arabic Khubz & Bread Buns', '40 pcs')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1064,7 +1096,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                   type="button"
                   disabled={!isChefRole}
                   onClick={() => handleQuickAddStock('Australian Mutton Bone-in', '5 kg')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs ${
+                  className={`px-3 min-h-[38px] sm:min-h-0 sm:py-1 rounded-lg text-[11px] font-bold border transition-all shadow-2xs whitespace-nowrap shrink-0 ${
                     !isChefRole
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border-slate-200'
                       : 'bg-white hover:bg-emerald-100 text-[#192A24] border-[#C5E5D5] cursor-pointer'
@@ -1075,19 +1107,19 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
               </div>
             </div>
 
-            {/* Chef Logging Table: The 2 Fields (Ingredient + Amount Used) */}
+            {/* Chef Logging Table: Mobile Cards + Desktop Table */}
             <div className="border border-[#D5E5DE] rounded-2xl overflow-hidden shadow-2xs">
-              <div className="p-3 bg-[#F4F8F6] border-b border-[#E2ECE7] flex flex-wrap items-center justify-between gap-2">
+              <div className="p-3 bg-[#F4F8F6] border-b border-[#E2ECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-black text-[#192A24]">
                     Chef Kitchen Ingredient Entry ({entries.length} items logged)
                   </h4>
                   <p className="text-[11px] text-[#5A6F66]">
-                    Select or type the <strong>Ingredient</strong> and type the <strong>Amount that you used</strong> (e.g. 1 carton, 2 kg, 26 bones, 15 L). Pricing is handled strictly by Accounts.
+                    Enter <strong>Ingredient</strong> and <strong>Amount Used</strong> (e.g. 1 carton, 2 kg, 15 L).
                   </p>
                 </div>
 
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {!isChefRole ? (
                     <span className="text-[10px] font-black uppercase text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-xl flex items-center space-x-1 shadow-2xs">
                       <Lock className="w-3 h-3 text-amber-800" />
@@ -1098,14 +1130,14 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                       <button
                         type="button"
                         onClick={handleApplyPresetTemplate}
-                        className="px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all border shadow-2xs bg-white hover:bg-[#EBF3EF] text-[#236B50] border-[#C5E5D5] cursor-pointer"
+                        className="px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl text-[11px] font-bold transition-all border shadow-2xs bg-white hover:bg-[#EBF3EF] text-[#236B50] border-[#C5E5D5] cursor-pointer"
                       >
-                        + Pre-fill 30-Guest Pantry Batch
+                        + Pre-fill 30-Guest Batch
                       </button>
                       <button
                         type="button"
                         onClick={handleAddRow}
-                        className="px-3 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center space-x-1 transition-all shadow-xs bg-[#236B50] hover:bg-[#1C5740] text-white cursor-pointer"
+                        className="px-3.5 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl text-[11px] font-extrabold flex items-center space-x-1 transition-all shadow-xs bg-[#236B50] hover:bg-[#1C5740] text-white cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Item</span>
@@ -1115,7 +1147,108 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 </div>
               </div>
 
-              <div className="max-h-72 overflow-y-auto">
+              {/* Mobile-First Stacked Chef Entry Cards */}
+              <div className="md:hidden divide-y divide-[#E2ECE7] max-h-[55vh] overflow-y-auto bg-white">
+                {entries.map((row, idx) => (
+                  <div key={row.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-[#236B50] bg-[#E8F5EE] px-2 py-0.5 rounded-md">
+                        Item #{idx + 1}
+                      </span>
+                      {isChefRole ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(idx)}
+                          className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          aria-label={`Remove item ${idx + 1}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <span className="text-slate-400 text-[10px]">🔒 Chef Locked</span>
+                      )}
+                    </div>
+
+                    {costingMethod === 'item_by_item' && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#5A6F66] uppercase mb-1">
+                          Target Dish / Item
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isChefRole}
+                          list="forwarded-dishes-datalist"
+                          value={row.foodItemName || ''}
+                          onChange={(e) => handleUpdateChefEntry(idx, 'foodItemName', e.target.value)}
+                          placeholder="e.g. Chicken Biryani"
+                          className={`w-full rounded-xl px-3 min-h-[44px] text-xs font-semibold focus:outline-none ${
+                            !isChefRole
+                              ? 'bg-slate-50 text-slate-500 border border-slate-200'
+                              : 'bg-white border border-[#D5E5DE] text-[#192A24] focus:border-[#236B50]'
+                          }`}
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#5A6F66] uppercase mb-1">
+                          Ingredient Used
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isChefRole}
+                          list="all-kitchen-stocks-datalist"
+                          value={row.ingredient}
+                          onChange={(e) => handleUpdateChefEntry(idx, 'ingredient', e.target.value)}
+                          placeholder="Select or type ingredient..."
+                          className={`w-full rounded-xl px-3 min-h-[44px] text-xs font-bold focus:outline-none ${
+                            !isChefRole
+                              ? 'bg-slate-50 text-slate-500 border border-slate-200'
+                              : 'bg-white border border-[#D5E5DE] text-[#192A24] focus:border-[#236B50]'
+                          }`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-[#236B50] uppercase mb-1">
+                          Amount Used (Qty + Unit)
+                        </label>
+                        <input
+                          type="text"
+                          disabled={!isChefRole}
+                          value={row.amountUsed}
+                          onChange={(e) => handleUpdateChefEntry(idx, 'amountUsed', e.target.value)}
+                          placeholder="e.g. 1 carton, 5 kg"
+                          className={`w-full rounded-xl px-3 min-h-[44px] text-xs font-mono font-bold focus:outline-none ${
+                            !isChefRole
+                              ? 'bg-slate-50 text-slate-500 border border-slate-200'
+                              : 'bg-emerald-50/30 border border-[#236B50]/40 text-[#192A24] focus:border-[#236B50]'
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <input
+                        type="text"
+                        disabled={!isChefRole}
+                        value={row.notes || ''}
+                        onChange={(e) => handleUpdateChefEntry(idx, 'notes', e.target.value)}
+                        placeholder="Kitchen notes (optional)..."
+                        className={`w-full rounded-xl px-3 min-h-[40px] text-xs focus:outline-none ${
+                          !isChefRole
+                            ? 'bg-slate-50 text-slate-500 border border-slate-200'
+                            : 'bg-white border border-[#D5E5DE] text-[#5A6F66] focus:border-[#236B50]'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block max-h-72 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#F8FAF9] text-[#5A6F66] border-b border-[#E2ECE7] sticky top-0 font-bold uppercase tracking-wider text-[10px]">
                     <tr>
@@ -1319,46 +1452,46 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 </button>
               </div>
 
-              {/* Arun's 4 Input Tabs */}
+              {/* Arun's 4 Input Tabs (Horizontal scroll on mobile) */}
               <div className="pt-3">
-                <div className="flex items-center space-x-2 text-xs font-bold border-b border-[#E2ECE7] pb-2 mb-3">
+                <div className="flex items-center space-x-2 text-xs font-bold border-b border-[#E2ECE7] pb-2 mb-3 overflow-x-auto no-scrollbar sm:flex-wrap">
                   <button
                     type="button"
                     onClick={() => setAssistantTab('excel')}
-                    className={`px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       assistantTab === 'excel'
                         ? 'bg-[#236B50] text-white'
                         : 'text-[#5A6F66] hover:text-[#192A24]'
                     }`}
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>1. Upload Excel Sheet (.xlsx / .csv)</span>
+                    <span>1. Excel Sheet (.xlsx)</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setAssistantTab('paste')}
-                    className={`px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       assistantTab === 'paste'
                         ? 'bg-[#236B50] text-white'
                         : 'text-[#5A6F66] hover:text-[#192A24]'
                     }`}
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>2. Paste Excel Rows</span>
+                    <span>2. Paste Rows</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setAssistantTab('ocr')}
-                    className={`px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       assistantTab === 'ocr'
                         ? 'bg-[#236B50] text-white'
                         : 'text-[#5A6F66] hover:text-[#192A24]'
                     }`}
                   >
                     <ScanLine className="w-3.5 h-3.5" />
-                    <span>3. OCR Invoice / Bill Scanner</span>
+                    <span>3. OCR Invoice Scanner</span>
                   </button>
 
                   <button
@@ -1367,14 +1500,14 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                       setAssistantTab('master');
                       handleLoadMasterCatalog();
                     }}
-                    className={`px-3 py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       assistantTab === 'master'
                         ? 'bg-[#236B50] text-white'
                         : 'text-[#5A6F66] hover:text-[#192A24]'
                     }`}
                   >
                     <Building className="w-3.5 h-3.5" />
-                    <span>4. Hotel Master Price List</span>
+                    <span>4. Master Price List</span>
                   </button>
                 </div>
 
@@ -1502,7 +1635,54 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 </div>
               </div>
 
-              <div className="max-h-72 overflow-y-auto">
+              {/* Mobile-First Stacked Pricing Cards */}
+              <div className="md:hidden divide-y divide-[#E2ECE7] max-h-[55vh] overflow-y-auto bg-white">
+                {entries.map((row, idx) => (
+                  <div key={row.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-xs text-[#192A24]">
+                          {row.ingredient || '<Unnamed Ingredient>'}
+                        </div>
+                        <div className="text-[11px] font-mono font-bold text-[#236B50] mt-0.5">
+                          Chef Used: {row.amountUsed || '1 unit'} 🔒
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono font-black text-xs text-[#236B50]">
+                          AED {((row.calculatedCostAED ?? (parseQuantityAndUnit(row.amountUsed).quantity * (row.purchasingPriceAED || 0))) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[9px] text-[#5A6F66]">auto-computed</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        disabled={!isAccountsRole && currentUser.role !== 'general_manager'}
+                        value={row.purchasingPriceAED ?? ''}
+                        onChange={(e) => handleUpdateArunPrice(idx, parseFloat(e.target.value) || 0)}
+                        placeholder="Unit Rate (AED)"
+                        className={`flex-1 border rounded-xl px-3 min-h-[44px] text-xs font-bold focus:outline-none ${
+                          missingPriceItemIds.has(row.id)
+                            ? 'border-2 border-rose-500 bg-rose-50 text-rose-950 font-black'
+                            : !isAccountsRole && currentUser.role !== 'general_manager'
+                            ? 'bg-slate-100 text-slate-500 border-slate-200'
+                            : 'bg-white text-[#192A24] border-[#D5E5DE] focus:border-[#236B50]'
+                        }`}
+                      />
+                      <span className="text-[11px] text-[#5A6F66] font-semibold shrink-0">
+                        AED / {row.purchasingUnit || 'unit'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Pricing Table */}
+              <div className="hidden md:block max-h-72 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#F8FAF9] text-[#5A6F66] border-b border-[#E2ECE7] sticky top-0 font-bold uppercase tracking-wider text-[10px]">
                     <tr>
@@ -1779,7 +1959,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
               </div>
 
               {/* Printable Stamp Paper Body */}
-              <div className="p-6 bg-white rounded-3xl border-2 border-amber-300 shadow-sm space-y-4 font-sans text-xs relative overflow-hidden">
+              <div ref={chefStampRef} className="a4-document-page p-4 sm:p-6 bg-white rounded-3xl border-2 border-amber-300 shadow-sm space-y-4 font-sans text-xs relative overflow-hidden">
                 
                 {/* Watermark */}
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.03] select-none">
@@ -1909,16 +2089,36 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                 </div>
               </div>
 
+              {stampPdfNotice && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs font-semibold flex items-center justify-between gap-2 print:hidden">
+                  <span>{stampPdfNotice}</span>
+                  <button type="button" onClick={() => setStampPdfNotice(null)} className="underline text-[11px] font-bold cursor-pointer">
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               {/* Modal Actions */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="w-full sm:w-auto px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold rounded-2xl border border-slate-300 transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-2xs"
-                >
-                  <FileText className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Print Chef Stamp Paper</span>
-                </button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2 print:hidden">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadChefStampPdf}
+                    disabled={isDownloadingStampPdf}
+                    className="flex-1 sm:flex-none px-4 min-h-[44px] sm:min-h-0 sm:py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-slate-950 text-xs font-black rounded-2xl transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{isDownloadingStampPdf ? 'Generating PDF...' : 'Download Stamp A4 PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-4 min-h-[44px] sm:min-h-0 sm:py-2.5 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold rounded-2xl border border-slate-300 transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-2xs"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-slate-600" />
+                    <span>Print</span>
+                  </button>
+                </div>
 
                 <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
                   <button
@@ -1943,9 +2143,9 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                         setActiveRoleView('accounts');
                       }
                     }}
-                    className="w-full sm:w-auto px-6 py-2.5 bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-black rounded-2xl shadow-md transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-95"
+                    className="w-full sm:w-auto px-6 min-h-[48px] sm:min-h-0 sm:py-2.5 bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-black rounded-2xl shadow-md transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-95"
                   >
-                    <span>📜 Confirm Stamped & Transmit to Accounts (FIFO Queue)</span>
+                    <span>📜 Confirm Stamped &amp; Send to Accounts</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

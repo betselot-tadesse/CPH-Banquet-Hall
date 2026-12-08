@@ -346,11 +346,11 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
           </p>
         </div>
 
-        {/* Sub-tab Navigation */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#D5E5DE] shadow-xs self-start sm:self-auto">
+        {/* Sub-tab Navigation (horizontally scrollable on phones) */}
+        <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#D5E5DE] shadow-xs w-full sm:w-auto overflow-x-auto no-scrollbar sm:flex-wrap">
           <button
             onClick={() => setActiveSubTab('costing_required')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               activeSubTab === 'costing_required'
                 ? isChef ? 'bg-amber-500 text-amber-950 shadow-xs' : 'bg-purple-700 text-white shadow-xs'
                 : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
@@ -371,50 +371,50 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
 
           <button
             onClick={() => setActiveSubTab('party_calculator')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               activeSubTab === 'party_calculator'
                 ? 'bg-[#236B50] text-white shadow-xs'
                 : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>Party & Buffet Calculator</span>
+            <span>Party &amp; Buffet</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('room_service_calculator')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               activeSubTab === 'room_service_calculator'
                 ? 'bg-[#236B50] text-white shadow-xs'
                 : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
             }`}
           >
             <ChefHat className="w-3.5 h-3.5" />
-            <span>Room Service (Item-by-Item)</span>
+            <span>Room Service</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('recipes_catalogue')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               activeSubTab === 'recipes_catalogue'
                 ? 'bg-[#236B50] text-white shadow-xs'
                 : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Master Catalogue & Batch Scaling</span>
+            <span>Recipes Catalogue</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('posting_reports')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               activeSubTab === 'posting_reports'
                 ? 'bg-[#236B50] text-white shadow-xs'
                 : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>GL Posting Reports ({costedPostingParties.length})</span>
+            <span>GL Reports ({costedPostingParties.length})</span>
           </button>
         </div>
       </div>
@@ -558,16 +558,16 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                         <button
                           type="button"
                           onClick={() => setCostingModalBooking(party)}
-                          className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 active:scale-98 text-amber-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                          className="w-full py-3 sm:py-2.5 min-h-[44px] bg-amber-500 hover:bg-amber-600 active:scale-98 text-amber-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                         >
                           <UtensilsCrossed className="w-4 h-4" />
-                          <span>Log Ingredient Quantities & Stamp</span>
+                          <span>Log Ingredient Quantities &amp; Stamp</span>
                         </button>
                         {onOpenA4Sheet && (
                           <button
                             type="button"
                             onClick={() => onOpenA4Sheet(party, 3)}
-                            className="w-full py-1.5 text-[11px] font-bold text-[#236B50] hover:underline flex items-center justify-center space-x-1 cursor-pointer"
+                            className="w-full py-2 min-h-[40px] sm:min-h-0 text-[11px] font-bold text-[#236B50] hover:underline flex items-center justify-center space-x-1 cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             <span>View Function Prospectus Sheet</span>
@@ -662,16 +662,16 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                           <button
                             type="button"
                             onClick={() => setCostingModalBooking(party)}
-                            className="w-full py-2.5 bg-purple-700 hover:bg-purple-800 active:scale-98 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                            className="w-full py-3 sm:py-2.5 min-h-[44px] bg-purple-700 hover:bg-purple-800 active:scale-98 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                           >
                             <Calculator className="w-4 h-4" />
-                            <span>Enter Purchase Prices & Finalize Costing</span>
+                            <span>Enter Purchase Prices &amp; Finalize Costing</span>
                           </button>
                           {onOpenA4Sheet && (
                             <button
                               type="button"
                               onClick={() => onOpenA4Sheet(party, 3)}
-                              className="w-full py-1.5 text-[11px] font-bold text-[#236B50] hover:underline flex items-center justify-center space-x-1 cursor-pointer"
+                              className="w-full py-2 min-h-[40px] sm:min-h-0 text-[11px] font-bold text-[#236B50] hover:underline flex items-center justify-center space-x-1 cursor-pointer"
                             >
                               <FileText className="w-3.5 h-3.5" />
                               <span>View Function Prospectus Sheet</span>
@@ -832,7 +832,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                     placeholder="e.g. Fresh Farm Chicken, Basmati Rice, Cooking Oil..."
                     value={newPartyIng}
                     onChange={(e) => setNewPartyIng(e.target.value)}
-                    className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
                   />
                 </div>
 
@@ -845,7 +845,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                     placeholder="e.g. 1 carton, 6 kg, 2 tins, 25 pieces..."
                     value={newPartyAmount}
                     onChange={(e) => setNewPartyAmount(e.target.value)}
-                    className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                    className="w-full min-h-[44px] sm:min-h-0 bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
                   />
                 </div>
 
@@ -853,7 +853,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                   <button
                     type="button"
                     onClick={handleAddPartyRow}
-                    className="w-full py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-sm transition-all cursor-pointer flex items-center justify-center space-x-1.5"
+                    className="w-full py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-sm transition-all cursor-pointer flex items-center justify-center space-x-1.5"
                   >
                     <Plus className="w-4 h-4" />
                     <span>+ Add to Party Costing</span>
@@ -1017,26 +1017,26 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-3 self-end md:self-center">
-                  <div className="flex items-center space-x-2 bg-[#F8FAF9] p-2 rounded-2xl border border-[#D5E5DE]">
-                    <span className="text-xs font-bold text-[#192A24]">Order Portions:</span>
+                <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-end md:self-center">
+                  <div className="flex items-center space-x-2 bg-[#F8FAF9] px-3 py-2 rounded-2xl border border-[#D5E5DE] min-h-[44px]">
+                    <span className="text-xs font-bold text-[#192A24]">Portions:</span>
                     <input
                       type="number"
                       min="1"
                       max="20"
                       value={rsPortionsToCook}
                       onChange={(e) => setRsPortionsToCook(parseInt(e.target.value) || 1)}
-                      className="w-16 bg-white border border-[#D5E5DE] rounded-xl px-2.5 py-1 text-xs font-black text-center text-[#192A24]"
+                      className="w-16 bg-white border border-[#D5E5DE] rounded-xl px-2.5 py-1.5 text-xs font-black text-center text-[#192A24]"
                     />
                   </div>
 
                   <button
                     type="button"
                     onClick={() => handleCookRoomServiceDish(activeDish, rsPortionsToCook)}
-                    className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-md transition-all cursor-pointer flex items-center space-x-1.5"
+                    className="flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] bg-emerald-700 hover:bg-emerald-800 active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-md transition-all cursor-pointer flex items-center justify-center space-x-1.5"
                   >
                     <Flame className="w-4 h-4" />
-                    <span>Cook {rsPortionsToCook}x & Deduct from Stock</span>
+                    <span>Cook {rsPortionsToCook}x &amp; Deduct Stock</span>
                   </button>
                 </div>
               </div>
@@ -1266,8 +1266,8 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
 
       {/* New Room Service Dish Modal */}
       {newDishModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-[#D5E5DE] space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-[#D5E5DE] space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2ECE7]">
               <div>
                 <h3 className="font-extrabold text-base text-[#192A24]">Create New Room Service Dish</h3>
@@ -1613,10 +1613,10 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedPostingReportBooking(party)}
-                      className="w-full py-2.5 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white text-xs font-black rounded-2xl shadow-sm transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      className="w-full py-3 sm:py-2.5 min-h-[44px] bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white text-xs font-black rounded-2xl shadow-sm transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
                     >
                       <FileText className="w-4 h-4" />
-                      <span>📄 View / Print Official Posting Report</span>
+                      <span>📄 View / Download A4 Posting Report</span>
                     </button>
                   </div>
                 );

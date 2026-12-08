@@ -531,12 +531,12 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                         {hasUnresolvedBalance && onSettleCashBalance && (
                           <button
                             type="button"
                             onClick={() => onSettleCashBalance(booking)}
-                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                             <span>Settle Balance</span>
@@ -553,7 +553,7 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                                   `Final F&B confirmation recorded for ${booking.clientName} (${booking.bookingNumber}).`
                                 );
                               }}
-                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Confirm Final</span>
@@ -563,7 +563,7 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                           <button
                             type="button"
                             onClick={() => onInspectBooking(booking)}
-                            className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-[#F6FAF8] hover:bg-[#E8F2ED] border border-[#D5E5DE] text-[#192A24] text-xs font-bold transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center space-x-1 px-3.5 py-2.5 sm:py-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#F6FAF8] hover:bg-[#E8F2ED] border border-[#D5E5DE] text-[#192A24] text-xs font-bold transition-colors cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5 text-[#236B50]" />
                             <span>Review Sheet</span>
@@ -615,8 +615,8 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
 
       {/* Hall Segmented Toggle Filter Bar (Always visible for F&B Supervisor) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#F4F8F6] border border-[#DCE8E2]">
-          <span className="inline-flex items-center space-x-1 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#5A6F66]">
+        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-[#F4F8F6] border border-[#DCE8E2] overflow-x-auto no-scrollbar sm:flex-wrap w-full sm:w-auto">
+          <span className="inline-flex items-center space-x-1 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#5A6F66] shrink-0 whitespace-nowrap">
             <Building2 className="w-3.5 h-3.5 text-[#236B50]" />
             <span>Hall:</span>
           </span>
@@ -629,7 +629,7 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                 type="button"
                 onClick={() => setHallFilter(hallOption)}
                 aria-pressed={isActive}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center space-x-1.5 ${
+                className={`px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center space-x-1.5 whitespace-nowrap shrink-0 ${
                   isActive
                     ? 'bg-[#236B50] text-white shadow-xs'
                     : 'text-[#3F594D] hover:bg-white hover:text-[#192A24]'
@@ -662,13 +662,13 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
 
       {/* Category Filter Bar (shown when events exist) */}
       {activeEvents.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-1 sm:pb-0">
           {categories.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategoryFilter(cat)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 categoryFilter === cat
                   ? 'bg-[#236B50] text-white'
                   : 'bg-[#F6FAF8] text-[#486356] border border-[#E2ECE7] hover:bg-[#EBF3EF]'
@@ -784,7 +784,7 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                         key={item.id}
                         type="button"
                         onClick={() => handleToggle(booking, tasks, item)}
-                        className="w-full px-4 py-3 flex items-start justify-between gap-3 text-left hover:bg-[#F8FBF9] transition-colors cursor-pointer"
+                        className="w-full px-4 py-3.5 sm:py-3 min-h-[48px] flex items-start justify-between gap-3 text-left hover:bg-[#F8FBF9] active:bg-[#EBF3EF] transition-colors cursor-pointer"
                       >
                         <div className="flex items-start space-x-3 min-w-0">
                           {item.isCompleted ? (
@@ -828,7 +828,7 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
 
                 {/* Optional Add Custom Operational Task Row */}
                 {onAddChecklistItem && (
-                  <div className="px-4 py-2.5 bg-[#FAFDFB] border-t border-[#E2ECE7] flex items-center gap-2">
+                  <div className="px-3 sm:px-4 py-3 bg-[#FAFDFB] border-t border-[#E2ECE7] flex items-center gap-2">
                     <input
                       type="text"
                       value={customTaskByBooking[booking.id] || ''}
@@ -845,13 +845,13 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
                         }
                       }}
                       placeholder={`Add custom task for ${booking.clientName}...`}
-                      className="flex-1 bg-white border border-[#D5E5DE] rounded-xl px-3 py-1.5 text-xs text-[#192A24] placeholder:text-[#7E948B] focus:outline-none focus:border-[#236B50]"
+                      className="flex-1 min-h-[44px] sm:min-h-0 bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] placeholder:text-[#7E948B] focus:outline-none focus:border-[#236B50]"
                     />
                     <button
                       type="button"
                       disabled={!(customTaskByBooking[booking.id] || '').trim()}
                       onClick={() => handleAddCustomTask(booking, tasks)}
-                      className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-45 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                      className="inline-flex items-center justify-center space-x-1 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-45 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add</span>

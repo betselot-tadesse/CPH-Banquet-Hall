@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   FileText, 
   Printer, 
+  Download,
   CheckCircle2, 
   TrendingUp, 
   Building, 
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Invoice, BookingEvent, UserProfile, BanquetPackage, RecipeMenuItem } from '../types';
 import { calculateEventFinancials, formatCurrency, formatPercent, getBookingPaymentSummary } from '../utils/costCalculations';
+import { downloadElementAsPdf } from '../utils/pdfDownloader';
 
 interface InvoiceGeneratorProps {
   invoices: Invoice[];
@@ -37,11 +39,14 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
   onSaveInvoice,
   onUpdatePaymentStatus,
 }) => {
+  const invoiceDocRef = useRef<HTMLDivElement>(null);
   const [selectedBookingId, setSelectedBookingId] = useState<string>(
     initialSelectedBookingId || bookings[0]?.id || ''
   );
   const [viewMode, setViewMode] = useState<'client_invoice' | 'internal_audit'>('client_invoice');
   const [paymentAmountInput, setPaymentAmountInput] = useState<number>(0);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
 
   const selectedBooking = bookings.find(b => b.id === selectedBookingId) || bookings[0];
   const existingInvoice = invoices.find(i => i.bookingId === selectedBooking?.id);
@@ -59,6 +64,32 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!invoiceDocRef.current || !selectedBooking || isDownloadingPdf) return;
+    setIsDownloadingPdf(true);
+    setPdfNotice(null);
+    const invNum = existingInvoice?.invoiceNumber || `CPH-INV-${selectedBooking.bookingNumber.slice(-5)}`;
+    const filename =
+      viewMode === 'internal_audit'
+        ? `${invNum}-Internal-Profit-Audit.pdf`
+        : `${invNum}-Client-Tax-Invoice.pdf`;
+    try {
+      const ok = await downloadElementAsPdf(invoiceDocRef.current, filename, {
+        filename,
+        orientation: 'portrait',
+        format: 'a4',
+        margin: [6, 6, 6, 6],
+      });
+      setPdfNotice(
+        ok
+          ? `Downloaded A4 Portrait PDF: ${filename}`
+          : 'Auto-download did not finish — use Print -> Save as PDF.'
+      );
+    } finally {
+      setIsDownloadingPdf(false);
+    }
   };
 
   const buildInvoiceObject = (overridePaid?: number): Invoice | null => {
@@ -148,11 +179,11 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
         </div>
 
         {/* Booking Dropdown & Actions */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full md:w-auto">
           <select
             value={selectedBookingId}
             onChange={(e) => setSelectedBookingId(e.target.value)}
-            className="bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] max-w-xs"
+            className="bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] w-full sm:max-w-xs"
           >
             {bookings.map(b => (
               <option key={b.id} value={b.id}>
@@ -162,10 +193,10 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
           </select>
 
           {/* Toggle View Mode */}
-          <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex text-xs font-semibold">
+          <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex text-xs font-semibold overflow-x-auto no-scrollbar">
             <button
               onClick={() => setViewMode('client_invoice')}
-              className={`px-3.5 py-1.5 rounded-xl transition-all cursor-pointer ${
+              className={`flex-1 sm:flex-none px-3.5 min-h-[38px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'client_invoice'
                   ? 'bg-[#236B50] text-white font-bold shadow-xs'
                   : 'text-[#3D5A4E] hover:text-[#192A24]'
@@ -176,7 +207,7 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
             {currentUser.permissions.canViewCosting && (
               <button
                 onClick={() => setViewMode('internal_audit')}
-                className={`px-3.5 py-1.5 rounded-xl transition-all flex items-center space-x-1 cursor-pointer ${
+                className={`flex-1 sm:flex-none px-3.5 min-h-[38px] sm:min-h-0 sm:py-1.5 rounded-xl transition-all flex items-center justify-center space-x-1 cursor-pointer whitespace-nowrap ${
                   viewMode === 'internal_audit'
                     ? 'bg-[#236B50] text-white font-bold shadow-xs'
                     : 'text-[#3D5A4E] hover:text-[#192A24]'
@@ -188,17 +219,41 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
             )}
           </div>
 
-          {/* Print Button */}
-          <button
-            onClick={handlePrint}
-            className="flex items-center space-x-1.5 px-4 py-2 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print / PDF</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Print Button */}
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center justify-center space-x-1.5 px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print</span>
+            </button>
+
+            {/* Download A4 PDF Button */}
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isDownloadingPdf}
+              className="flex-1 sm:flex-none flex items-center justify-center space-x-1.5 px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-60 text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{isDownloadingPdf ? 'Generating PDF...' : 'Download A4 PDF'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
+      {pdfNotice && (
+        <div className="px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2 print:hidden">
+          <span>{pdfNotice}</span>
+          <button type="button" onClick={() => setPdfNotice(null)} className="underline text-[11px] font-bold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div ref={invoiceDocRef} className="a4-document-page">
       {/* VIEW MODE 1: CLIENT-FACING TAX INVOICE */}
       {viewMode === 'client_invoice' && (
         <div className="bg-white text-[#192A24] rounded-3xl shadow-lg overflow-hidden border border-[#D5E5DE] max-w-4xl mx-auto print:border-none print:shadow-none print:m-0 print:p-0">
@@ -539,6 +594,7 @@ export const InvoiceGenerator: React.FC<InvoiceGeneratorProps> = ({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

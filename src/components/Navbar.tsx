@@ -17,7 +17,9 @@ import {
   Megaphone,
   BarChart2,
   MessageSquare,
-  Clock
+  Clock,
+  Plus,
+  MoreHorizontal
 } from 'lucide-react';
 import { UserProfile, UserRole, BookingEvent } from '../types';
 
@@ -31,6 +33,7 @@ interface NavbarProps {
   lastBackupTime?: string;
   mobileOpen?: boolean;
   setMobileOpen?: (open: boolean) => void;
+  onOpenBookingModal?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -42,6 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   bookings = [],
   mobileOpen = false,
   setMobileOpen = () => {},
+  onOpenBookingModal,
 }) => {
   const [roleModalOpen, setRoleModalOpen] = useState(false);
 
@@ -276,10 +280,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="fixed inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative w-64 bg-[#236B50] h-full shadow-2xl z-10">
+          <div className="relative w-72 max-w-[85vw] bg-[#236B50] h-full shadow-2xl z-10 overflow-y-auto">
             <button
               onClick={() => setMobileOpen(false)}
-              className="absolute top-4 right-4 text-white/80 hover:text-white p-1 rounded-lg"
+              className="absolute top-4 right-4 text-white/80 hover:text-white min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl"
+              aria-label="Close navigation menu"
             >
               <X className="w-5 h-5" />
             </button>
@@ -288,29 +293,291 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
 
+      {/* Mobile-First Thumb-Zone Bottom Navigation Bar (Role-Optimized for Chef & F&B Supervisor) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#236B50] border-t border-white/15 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-8px_24px_rgba(13,30,24,0.2)] print:hidden"
+      >
+        {currentUser.role === 'executive_chef' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Home className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Dashboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('costing_required')}
+              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'costing_required' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Clock className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Queue</span>
+              {chefPendingCount > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-black flex items-center justify-center">
+                  {chefPendingCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'bookings' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <CalendarDays className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Menus</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('costing')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'costing' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <UtensilsCrossed className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Recipes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
+            >
+              <MoreHorizontal className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">More</span>
+            </button>
+          </>
+        ) : currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Home className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Desk</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'bookings' || activeTab === 'banquet_calendar' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <CalendarDays className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Bookings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => (onOpenBookingModal ? onOpenBookingModal() : setActiveTab('bookings'))}
+              className="mx-1 min-w-[64px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-2xl bg-white text-[#236B50] font-extrabold px-2.5 shadow-md active:scale-95 transition-transform cursor-pointer"
+            >
+              <Plus className="w-4.5 h-4.5 stroke-[2.6]" />
+              <span className="text-[10px] leading-none">New</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('invoices')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'invoices' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <FileText className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Invoices</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
+            >
+              <MoreHorizontal className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">More</span>
+            </button>
+          </>
+        ) : currentUser.role === 'accounts_executive' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Home className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Dashboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('costing_required')}
+              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'costing_required' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Clock className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">FIFO</span>
+              {accountsPendingCount > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-purple-300 text-purple-950 text-[9px] font-black flex items-center justify-center">
+                  {accountsPendingCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('costing')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'costing' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <UtensilsCrossed className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Costing</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reports')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'reports' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <FileText className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Reports</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
+            >
+              <MoreHorizontal className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">More</span>
+            </button>
+          </>
+        ) : currentUser.role === 'marketing_executive' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Home className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Growth</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'bookings' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <CalendarDays className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Bookings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('marketing_kpi')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'marketing_kpi' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Megaphone className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Leads</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('marketing')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'marketing' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <BarChart2 className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">ROAS</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
+            >
+              <MoreHorizontal className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">More</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'dashboard' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Home className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Reports</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reports')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'reports' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <FileText className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Annual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('ai_analysis')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'ai_analysis' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Sparkles className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">AI Audit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRoleModalOpen(true)}
+              className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
+            >
+              <UserCheck className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Role</span>
+            </button>
+          </>
+        )}
+      </nav>
+
       {/* Role Switcher Modal */}
       {roleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl border border-[#D5E5DE]">
-            <div className="px-6 py-5 bg-[#F6FAF8] border-b border-[#E5EFEA] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-2xl border border-[#D5E5DE]">
+            <div className="px-5 sm:px-6 py-4 sm:py-5 bg-[#F6FAF8] border-b border-[#E5EFEA] flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-full bg-[#236B50]/10 flex items-center justify-center text-[#236B50]">
                   <UserCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-[#192A24] text-base">Select Staff Profile (RBAC)</h3>
-                  <p className="text-[11px] text-[#6E8279]">Switch between Marketing Executive, General Manager, Executive Chef, F&amp;B Supervisor, or Accounts</p>
+                  <h3 className="font-extrabold text-[#192A24] text-sm sm:text-base">Select Staff Profile (RBAC)</h3>
+                  <p className="text-[11px] text-[#6E8279]">Switch role perspective</p>
                 </div>
               </div>
               <button
                 onClick={() => setRoleModalOpen(false)}
-                className="text-[#6E8279] hover:text-[#192A24] p-1 rounded-lg"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[#6E8279] hover:text-[#192A24] p-1 rounded-lg cursor-pointer"
+                aria-label="Close role switcher"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 space-y-3">
+            <div className="p-4 sm:p-6 space-y-2.5">
               <div className="grid grid-cols-1 gap-2.5">
                 {allUsers.map((user) => {
                   const isSelected = user.id === currentUser.id;
@@ -326,8 +593,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => {
                         onSwitchUser(user);
                         setRoleModalOpen(false);
+                        setMobileOpen(false);
                       }}
-                      className={`flex items-start space-x-3.5 p-3.5 rounded-2xl border text-left transition-all ${
+                      className={`flex items-start space-x-3.5 p-3.5 min-h-[56px] rounded-2xl border text-left transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-[#EBF5F1] border-[#236B50] shadow-sm ring-1 ring-[#236B50]'
                           : 'bg-white border-[#E5EFEA] hover:bg-[#F9FCFA] hover:border-[#CADBD2]'
@@ -340,9 +608,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                         {initials}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#192A24] text-sm">{user.name}</span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getRoleBadgeColor(user.role)}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#192A24] text-sm truncate">{user.name}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${getRoleBadgeColor(user.role)}`}>
                             {user.role.replace('_', ' ').toUpperCase()}
                           </span>
                         </div>
@@ -354,10 +622,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
 
-            <div className="px-6 py-4 bg-[#F6FAF8] border-t border-[#E5EFEA] flex justify-end">
+            <div className="px-5 sm:px-6 py-3.5 sm:py-4 bg-[#F6FAF8] border-t border-[#E5EFEA] flex justify-end sticky bottom-0">
               <button
                 onClick={() => setRoleModalOpen(false)}
-                className="px-5 py-2 bg-[#236B50] hover:bg-[#1E5C45] text-white text-xs font-bold rounded-full transition-colors shadow-sm cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2 bg-[#236B50] hover:bg-[#1E5C45] text-white text-xs font-bold rounded-full transition-colors shadow-sm cursor-pointer"
               >
                 Close
               </button>
