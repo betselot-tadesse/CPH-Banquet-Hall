@@ -532,6 +532,66 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
 
   const currentStatus = booking.costingStatus || 'not_started';
 
+  if (!booking.hasFoodFromHotel) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-[#D5E5DE] p-6 sm:p-7 space-y-5">
+          <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#E2ECE7]">
+            <div className="flex items-center space-x-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center border border-[#C5E5D5] shrink-0">
+                <Building className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-extrabold text-[#192A24] text-lg font-['Plus_Jakarta_Sans']">
+                  Hall-Only Booking — No Costing Required
+                </h2>
+                <p className="text-xs text-[#5A6F66] mt-0.5">
+                  {booking.bookingNumber} • {booking.clientName} ({booking.guestCount} Guests)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#F4F9F6] border border-[#C5E5D5] text-xs text-[#192A24] space-y-2 leading-relaxed">
+            <p className="font-extrabold text-[#236B50]">
+              Handled Exclusively by F&amp;B Supervisor
+            </p>
+            <p className="text-[#3D5A4E]">
+              This party is booked as <strong>Hall Only</strong> without hotel catering. Executive Chef ingredient entry and Accounts food costing are not required. Operational setup, party conclusion, and balance settlement are managed solely by the F&amp;B Supervisor.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            {onOpenA4Sheet && (
+              <button
+                type="button"
+                onClick={() => onOpenA4Sheet(booking)}
+                className="px-4 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span>View Banquet Sheet</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white font-bold text-xs transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl w-full max-w-5xl max-h-[94vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] p-5 sm:p-7 flex flex-col space-y-5">

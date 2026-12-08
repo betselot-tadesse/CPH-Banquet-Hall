@@ -233,6 +233,7 @@ export interface BookingEvent {
   bookingDate: string; // The date booking was registered (e.g. 2026-10-14)
   eventDate: string;   // The party / celebration date
   timeSlot: TimeSlot;
+  bookingHours?: number; // Number of hours the hall is booked for
   eventType: string; // e.g. 'Get-Together Party', 'Birthday Celebration', 'Anniversary', 'Wedding'
   guestCount: number; // Min 30 for celebrations
   status: BookingStatus;
@@ -253,7 +254,8 @@ export interface BookingEvent {
   discountAmount: number; // AED
   
   hallRentalCharged: number; // 0 AED if food is from hotel! Or 1,500 AED min for full hall, 1,000 AED for one-side
-  hallDirectCost: number;    // Cleaning & utilities spent by hotel
+  hallCostPerHour?: number;  // Standard 50 AED/hr hall fixed costing rate
+  hallDirectCost: number;    // Hall fixed costing = bookingHours * 50 AED/hr (or fallback facility cost for legacy records)
   
   foodCostPerGuestTheoretical: number; // AED
   foodCostActualTotal?: number; // AED once chef logs cooking
@@ -286,6 +288,9 @@ export interface BookingEvent {
   arunAccountsNotes?: string;
   
   // Party Execution & Sequential Hand-off Workflow (Francis -> Chef Karim -> Arun Kumar)
+  fnbFinalConfirmed?: boolean;          // Pre-event final confirmation by F&B Supervisor (within 48h readiness check)
+  fnbFinalConfirmedAt?: string;         // Timestamp when F&B Supervisor confirmed final event readiness
+  fnbFinalConfirmedBy?: string;         // Name of F&B Supervisor who gave final confirmation
   partyEnded?: boolean;                 // Confirmed by Francis (F&B Supervisor) when party has concluded
   partyEndedAt?: string;               // Timestamp when Francis marked party ended
   partyEndedConfirmedBy?: string;      // Francis D'Souza
@@ -415,7 +420,7 @@ export interface NotificationItem {
   timestamp: string;
   title: string;
   message: string;
-  type: 'new_booking' | 'cancellation' | 'chef_finished' | 'accounts_costed' | 'payment_received' | 'hold_expiring' | 'unlock_requested' | 'party_ended_confirm_prompt' | 'chef_action_required' | 'mandatory_settle_balance';
+  type: 'new_booking' | 'cancellation' | 'chef_finished' | 'accounts_costed' | 'payment_received' | 'hold_expiring' | 'unlock_requested' | 'party_ended_confirm_prompt' | 'chef_action_required' | 'mandatory_settle_balance' | 'upcoming_party_5d_reminder';
   targetRoles: UserRole[] | 'all';
   bookingId?: string;
   isRead?: boolean;

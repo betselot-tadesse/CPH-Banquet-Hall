@@ -28,10 +28,11 @@ import {
   UtensilsCrossed,
   CreditCard,
   Banknote,
-  Target
+  Target,
+  Bell
 } from 'lucide-react';
 import { BookingEvent, RawIngredient, UserProfile, RecipeMenuItem, BanquetHall, Invoice, MetaAdMonthlyReport, EventChecklistItem } from '../types';
-import { calculateEventFinancials, getBookingPaymentSummary, getLiveTodayInfo, formatCurrency, formatPercent } from '../utils/costCalculations';
+import { calculateEventFinancials, getBookingPaymentSummary, getLiveTodayInfo, getDaysUntilEvent, formatCurrency, formatPercent, isPartyConfirmedEnded } from '../utils/costCalculations';
 import { AppStorage } from '../services/storage';
 import { PostingReportModal } from './PostingReportModal';
 import { QuickCashSettlementModal } from './QuickCashSettlementModal';
@@ -41,7 +42,9 @@ import { BookingsVsLeadsChart } from './BookingsVsLeadsChart';
 import { BanquetProfitabilityHeatmap } from './BanquetProfitabilityHeatmap';
 import { RevenueVsProjectedAreaChart } from './RevenueVsProjectedAreaChart';
 import { MomRevenueGrowthRadialChart } from './MomRevenueGrowthRadialChart';
+import { MonthlyNetProfitLineChart } from './MonthlyNetProfitLineChart';
 import { DailyOperationsChecklist } from './DailyOperationsChecklist';
+import { ExecutiveSummaryWidget } from './ExecutiveSummaryWidget';
 
 interface DashboardProps {
   bookings: BookingEvent[];
@@ -55,6 +58,7 @@ interface DashboardProps {
   onOpenBookingModal: () => void;
   onOpenChefUsageModal: (booking: BookingEvent) => void;
   onConfirmPartyEnded?: (bookingId: string) => void;
+  onConfirmFnbFinalReadiness?: (bookingId: string) => void;
   onSettleCashBalance?: (booking: BookingEvent) => void;
   onToggleChecklistItem?: (
     bookingId: string,
@@ -90,6 +94,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenBookingModal,
   onOpenChefUsageModal,
   onConfirmPartyEnded,
+  onConfirmFnbFinalReadiness,
   onSettleCashBalance,
   onToggleChecklistItem,
   onAddChecklistItem,
@@ -222,8 +227,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
     return sortedKeys.map(key => {
       const monthParties = monthMap.get(key) || [];
-      const finished = monthParties.filter(b => b.eventDate < todayStr || b.partyEnded || b.status === 'completed');
-      const upcoming = monthParties.filter(b => b.eventDate >= todayStr && !b.partyEnded && b.status !== 'completed');
+      const finished = monthParties.filter(b => isPartyConfirmedEnded(b, todayStr));
+      const upcoming = monthParties.filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr));
       const guests = monthParties.reduce((sum, b) => sum + (b.guestCount || 0), 0);
       const revenue = monthParties.reduce((sum, b) => sum + calculateEventFinancials(b).subtotalRevenue, 0);
 
@@ -269,13 +274,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // =========================================================================
   const allBookedParties = useMemo(() => {
     return bookings
-      .filter(b => b.eventDate >= todayStr && !b.partyEnded && b.status !== 'completed')
+      .filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr))
       .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
   }, [bookings, todayStr]);
 
   const allFinishedParties = useMemo(() => {
     return bookings
-      .filter(b => b.eventDate < todayStr || b.partyEnded || b.status === 'completed')
+      .filter(b => isPartyConfirmedEnded(b, todayStr))
       .sort((a, b) => b.eventDate.localeCompare(a.eventDate)); // Most recently finished first
   }, [bookings, todayStr]);
 
@@ -307,13 +312,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
   }, [bookings, todayStr]);
 
-  // Stage 1.6: Concluded/ended parties that have outstanding unpaid balance (Mandatory settlement for Francis)
-  // User request: "make sure to send notification for francis after the party ends he have to settle balance that is must"
+  // 5-Day Advance Party Reminder (for F&B Supervisor, Executive Chef, and Marketing)
+  const upcomingFiveDayParties = useMemo(() => {
+    return bookings
+      .filter(b => {
+        if (b.status === 'cancelled' || isPartyConfirmedEnded(b, todayStr)) return false;
+        const daysLeft = getDaysUntilEvent(b.eventDate, todayStr);
+        return Number.isFinite(daysLeft) && daysLeft >= 0 && daysLeft <= 5;
+      })
+      .map(b => ({
+        booking: b,
+        daysLeft: getDaysUntilEvent(b.eventDate, todayStr),
+      }))
+      .sort((a, b) => a.daysLeft - b.daysLeft || a.booking.eventDate.localeCompare(b.booking.eventDate));
+  }, [bookings, todayStr]);
+
+  // Stage 1.6: Concluded/ended parties (confirmed by F&B) that have outstanding unpaid balance
   const endedPartiesNeedingBalanceSettlement = useMemo(() => {
     return bookings.filter(b => {
-      if (b.status === 'cancelled') return false;
-      const isEnded = b.partyEnded || b.status === 'completed' || b.eventDate <= todayStr;
-      if (!isEnded) return false;
+      if (!isPartyConfirmedEnded(b, todayStr)) return false;
       const summary = getBookingPaymentSummary(b);
       return summary.balanceToPay > 0.01 && !summary.isBalanceSettled;
     });
@@ -345,9 +362,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
   }, [bookings]);
 
-  // Stage 4: Completed GL posted parties
+  // Stage 4: Completed GL posted parties (hotel-catered only)
   const costedPostingParties = useMemo(() => {
-    return bookings.filter(b => b.costingStatus === 'costed_by_arun' || b.postingReportGenerated);
+    return bookings.filter(b => b.hasFoodFromHotel && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated));
   }, [bookings]);
 
   // Roles permitted to view Banquet Yearly & Monthly Analysis
@@ -389,20 +406,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       const totalParties = hasLiveBookings
         ? bks.length
-        : (useHistoricalFallback
-            ? (report.historicalPartiesCount !== undefined
-                ? report.historicalPartiesCount
-                : (report.historicalBanquetRevenue! > 0 ? Math.max(1, Math.round(report.historicalBanquetRevenue! / 10000)) : 0))
-            : 0);
+        : (useHistoricalFallback ? (report.historicalPartiesCount ?? 0) : 0);
       const finishedParties = hasLiveBookings
-        ? bks.filter(b => b.eventDate < todayStr || b.partyEnded || b.status === 'completed').length
-        : (m.key < currentMonthStr ? totalParties : 0);
+        ? bks.filter(b => isPartyConfirmedEnded(b, todayStr)).length
+        : 0;
       const bookedParties = Math.max(0, totalParties - finishedParties);
       const guests = hasLiveBookings
         ? bks.reduce((sum, b) => sum + (b.guestCount || 0), 0)
-        : (useHistoricalFallback
-            ? (report.historicalGuestsCount !== undefined ? report.historicalGuestsCount : totalParties * 70)
-            : 0);
+        : (useHistoricalFallback ? (report.historicalGuestsCount ?? 0) : 0);
 
       const totalRevenue = hasLiveBookings
         ? finList.reduce((sum, f) => sum + f.subtotalRevenue, 0)
@@ -410,22 +421,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       const totalDirectCosts = hasLiveBookings
         ? finList.reduce((sum, f) => sum + f.totalDirectCosts, 0)
-        : (useHistoricalFallback
-            ? (report.historicalDirectCosts !== undefined ? report.historicalDirectCosts : totalRevenue * 0.32)
-            : 0);
+        : (useHistoricalFallback ? (report.historicalDirectCosts ?? 0) : 0);
 
       const foodCostActual = hasLiveBookings
         ? bks.reduce((sum, b) => {
             const fin = calculateEventFinancials(b);
             return sum + (b.foodCostActualTotal || fin.foodCost);
           }, 0)
-        : (totalDirectCosts * 0.85);
+        : 0;
 
       const foodCostTheoretical = hasLiveBookings
         ? bks.reduce((sum, b) => {
-            return sum + ((b.foodCostPerGuestTheoretical || 22) * (b.guestCount || 30));
+            if (!b.hasFoodFromHotel) return sum;
+            return sum + ((b.foodCostPerGuestTheoretical || 0) * (b.guestCount || 0));
           }, 0)
-        : (guests * 22);
+        : 0;
 
       const foodCostVariance = foodCostActual - foodCostTheoretical;
       const grossProfit = totalRevenue - totalDirectCosts;
@@ -434,15 +444,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const avgRevenuePerParty = totalParties > 0 ? totalRevenue / totalParties : 0;
       const avgSpendPerGuest = guests > 0 ? totalRevenue / guests : 0;
 
-      // Marketing Meta metrics (strict check on report presence so 0 spend stays 0)
-      const adSpend = report ? report.adSpendAED : (totalParties > 0 ? totalParties * 650 : 0);
-      const leads = report ? report.leadsGenerated : (totalParties > 0 ? totalParties * 18 : 0);
+      // Marketing Meta metrics (strict check on report presence so missing spend/leads stay 0)
+      const adSpend = report ? report.adSpendAED : 0;
+      const leads = report ? report.leadsGenerated : 0;
       const roas = adSpend > 0 ? totalRevenue / adSpend : 0;
       const cac = totalParties > 0 ? adSpend / totalParties : 0;
       const conversionRate = leads > 0 ? (totalParties / leads) * 100 : 0;
 
-      // GL Postings count
-      const glPostedCount = bks.filter(b => b.costingStatus === 'costed_by_arun' || b.postingReportGenerated).length;
+      // GL Postings count (hotel-catered bookings only)
+      const glPostedCount = bks.filter(b => b.hasFoodFromHotel && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated)).length;
       const pendingCostingCount = bks.filter(b => 
         (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt)) && b.hasFoodFromHotel
       ).length;
@@ -632,6 +642,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
+        {/* High-Level Cross-Branch Summary Cards (GM & Supervisor) */}
+        <ExecutiveSummaryWidget
+          bookings={bookings}
+          marketingReports={marketingReports}
+          currentUser={currentUser}
+          onNavigate={onNavigate}
+        />
+
         {/* Concise Executive KPI Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white rounded-3xl p-5 border border-[#D5E5DE] shadow-xs space-y-1.5">
@@ -713,6 +731,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Month-over-Month Revenue Growth Radial Bar Chart */}
         <MomRevenueGrowthRadialChart
+          bookings={bookings}
+          marketingReports={marketingReports}
+        />
+
+        {/* Monthly Net Profit YoY Line Chart (Current Year vs Previous Year Seasonal Trends) */}
+        <MonthlyNetProfitLineChart
           bookings={bookings}
           marketingReports={marketingReports}
         />
@@ -868,6 +892,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </div>
 
+      {/* High-Level Cross-Branch Summary Cards (GM & Supervisor) */}
+      {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && (
+        <ExecutiveSummaryWidget
+          bookings={bookings}
+          marketingReports={marketingReports}
+          currentUser={currentUser}
+          onNavigate={onNavigate}
+        />
+      )}
+
       {/* =====================================================================
           MONTHLY BANQUET REVENUE GOAL PROGRESS BAR WIDGET
           Shown strictly to Commercial/Finance roles (Marketing & Accounts)
@@ -951,6 +985,108 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span>75% (AED {(monthlyRevenueGoal * 0.75).toLocaleString()})</span>
               <span className="text-[#236B50] font-extrabold">Goal: AED {monthlyRevenueGoal.toLocaleString()}</span>
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================================
+          5-DAY ADVANCE BANQUET REMINDER (F&B SUPERVISOR • CHEF • MARKETING)
+          ===================================================================== */}
+      {(currentUser.role === 'fnb_supervisor' ||
+        currentUser.role === 'banquet_manager' ||
+        currentUser.role === 'executive_chef' ||
+        currentUser.role === 'marketing_executive') &&
+        upcomingFiveDayParties.length > 0 && (
+        <section className="bg-gradient-to-r from-sky-50 via-emerald-50/60 to-amber-50/60 border border-sky-200 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-sky-200/70">
+            <div className="flex items-start sm:items-center space-x-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Bell className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center space-x-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-600 text-white">
+                    5-Day Advance Alert
+                  </span>
+                  <span className="text-xs font-bold text-sky-900">
+                    F&amp;B Supervisor &bull; Executive Chef &bull; Marketing
+                  </span>
+                </div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#192A24] mt-0.5">
+                  {upcomingFiveDayParties.length} Upcoming Banquet {upcomingFiveDayParties.length === 1 ? 'Party' : 'Parties'} Within 5 Days
+                </h2>
+                <p className="text-xs text-[#3D5A4E]">
+                  {currentUser.role === 'executive_chef'
+                    ? 'Verify ingredient stock, menu items, and kitchen prep schedules ahead of event day.'
+                    : currentUser.role === 'marketing_executive'
+                    ? 'Upcoming scheduled parties for client follow-up, event coverage, and lead attribution review.'
+                    : 'Double-check hall setup, client requirements, and Function Prospectus accuracy before the party begins.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('bookings')}
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 text-xs font-extrabold cursor-pointer transition-colors self-start sm:self-auto shrink-0"
+            >
+              Open Bookings List
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {upcomingFiveDayParties.map(({ booking: party, daysLeft }) => {
+              const countdownText =
+                daysLeft === 0
+                  ? 'TODAY'
+                  : daysLeft === 1
+                  ? 'TOMORROW'
+                  : `IN ${daysLeft} DAYS`;
+              return (
+                <div
+                  key={party.id}
+                  className="bg-white rounded-2xl p-4 border border-sky-200 shadow-2xs flex flex-col justify-between space-y-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-[#5A6F66]">
+                        {party.bookingNumber} &bull; {party.branch}
+                      </span>
+                      <span
+                        className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                          daysLeft <= 1
+                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                            : 'bg-sky-100 text-sky-900 border border-sky-200'
+                        }`}
+                      >
+                        {countdownText}
+                      </span>
+                    </div>
+                    <div className="font-extrabold text-sm text-[#192A24] truncate">
+                      {party.clientName}
+                    </div>
+                    <div className="text-xs text-[#5A6F66]">
+                      Date: <strong className="text-[#192A24]">{party.eventDate}</strong> &bull; {party.guestCount} Guests
+                    </div>
+                    <div className="text-[11px] font-semibold text-[#236B50]">
+                      {party.hallName} &bull; {party.hasFoodFromHotel ? 'Hotel Food & Beverage' : 'Hall Only (Supervisor)'}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#EBF2EE] flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#5A6F66] truncate">
+                      {party.eventTimeSpan || party.timeSlot}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('a4_sheet', { bookingId: party.id })}
+                      className="px-3 py-1.5 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-[11px] font-bold cursor-pointer transition-colors shrink-0"
+                    >
+                      {currentUser.role === 'executive_chef' ? 'Inspect Sheet' : 'Review Prospectus'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -1408,6 +1544,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
         />
       )}
 
+      {/* PROFIT-AUTHORIZED ROLES: PERFORMANCE & NET PROFIT YOY LINE CHART */}
+      {currentUser.permissions.canViewProfits && (
+        <MonthlyNetProfitLineChart
+          bookings={bookings}
+          marketingReports={marketingReports}
+        />
+      )}
+
       {/* PROFIT-AUTHORIZED ROLES: PROFITABILITY PER BANQUET HEAT MAP */}
       {currentUser.permissions.canViewProfits && (
         <BanquetProfitabilityHeatmap
@@ -1438,6 +1582,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           onToggleChecklistItem={onToggleChecklistItem}
           onAddChecklistItem={onAddChecklistItem}
           onOpenBookingModal={onOpenBookingModal}
+          onSettleCashBalance={onSettleCashBalance}
+          onConfirmFnbFinalReadiness={onConfirmFnbFinalReadiness}
+          onInspectBooking={(b) => onNavigate('a4_sheet', { bookingId: b.id })}
         />
       )}
 
@@ -1520,7 +1667,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {currentMonthBanquetCount} <span className="text-base font-bold text-[#5A6F66]">Banquets</span>
               </div>
               <div className="text-[11px] text-[#5A6F66] mt-1">
-                Scheduled in Crystal Plaza &amp; Casmia
+                Floor 1 Big Hall &amp; Suite Room Hall
               </div>
             </div>
           </div>
@@ -1541,9 +1688,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {currentMonthBanquetCount} <span className="text-base font-bold text-[#5A6F66]">Events</span>
             </div>
             <div className="text-[11px] text-[#5A6F66] mt-1 flex items-center space-x-1.5">
-              <span className="text-emerald-700 font-semibold">{currentMonthBookings.filter(b => b.eventDate < todayStr || b.status === 'completed').length} Finished</span>
+              <span className="text-emerald-700 font-semibold">{currentMonthBookings.filter(b => isPartyConfirmedEnded(b, todayStr)).length} Finished</span>
               <span>·</span>
-              <span className="text-blue-700 font-semibold">{currentMonthBookings.filter(b => b.eventDate >= todayStr && b.status !== 'completed').length} Upcoming</span>
+              <span className="text-blue-700 font-semibold">{currentMonthBookings.filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr)).length} Upcoming</span>
             </div>
           </div>
         </div>
@@ -1599,7 +1746,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
             <div className="mt-3">
               <div className="text-2xl sm:text-3xl font-extrabold text-emerald-800 font-['Plus_Jakarta_Sans']">
-                {currentMonthBookings.filter(b => b.eventDate >= todayStr && b.status !== 'completed').length} <span className="text-base font-bold text-[#5A6F66]">To Be Held</span>
+                {currentMonthBookings.filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr)).length} <span className="text-base font-bold text-[#5A6F66]">To Be Held</span>
               </div>
               <div className="text-[11px] text-[#5A6F66] mt-1">
                 Dates confirmed & reserved
@@ -1623,7 +1770,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {totalMonthlyGuests} <span className="text-base font-bold text-[#5A6F66]">Guests</span>
             </div>
             <div className="text-[11px] text-[#5A6F66] mt-1">
-              Across Crystal Plaza Ballrooms
+              Across Floor 1 Big Hall &amp; Suite Room Hall
             </div>
           </div>
         </div>
@@ -2124,7 +2271,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="p-4 rounded-2xl bg-teal-50/60 border border-teal-200 space-y-1">
                   <span className="text-[11px] font-bold text-teal-900 uppercase tracking-wide">Top Buffet Package</span>
                   <div className="text-lg font-black text-teal-950 truncate mt-1">
-                    {Object.entries(banquetYearlyMonthlyStats.yearSummary.packageCounts).sort((a, b) => b[1].count - a[1].count)[0]?.[0] || 'Royal Imperial (100 AED)'}
+                    {Object.entries(banquetYearlyMonthlyStats.yearSummary.packageCounts).sort((a, b) => b[1].count - a[1].count)[0]?.[0] || '—'}
                   </div>
                   <p className="text-[11px] text-[#5A6F66]">
                     Most requested menu tier by banquet hosts
@@ -2478,14 +2625,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         {party.guestCount} Guests
                       </span>
                       <span>·</span>
-                      <span>{party.buffetTier ? `${party.buffetTier.replace('_', ' ').toUpperCase()} Menu` : 'Custom Package'}</span>
+                      <span>
+                        {party.hasFoodFromHotel
+                          ? (party.buffetTier ? `${party.buffetTier.replace('_', ' ').toUpperCase()} Menu` : 'Custom Package')
+                          : 'Hall Only · F&B Supervisor Only (No Costing)'}
+                      </span>
                       {currentUser.permissions.canViewRevenue && (
                         <>
                           <span>·</span>
                           <span>Billed: <strong className="text-[#192A24]">{formatCurrency(fin.subtotalRevenue)}</strong></span>
                         </>
                       )}
-                      {isFinished && isCostedByArun && currentUser.permissions.canViewRevenue && currentUser.permissions.canViewCosting && (
+                      {party.hasFoodFromHotel && isFinished && isCostedByArun && currentUser.permissions.canViewRevenue && currentUser.permissions.canViewCosting && (
                         <>
                           <span>·</span>
                           <span className="text-emerald-700 font-bold">GL Posted ({formatPercent(fin.overallProfitMarginPercent)} Margin)</span>
@@ -2544,7 +2695,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     })()}
 
                     {/* If Finished and Costed by Arun, allow viewing Posting Report */}
-                    {isFinished && isCostedByArun && currentUser.permissions.canViewCosting && (
+                    {party.hasFoodFromHotel && isFinished && isCostedByArun && currentUser.permissions.canViewCosting && (
                       <button
                         onClick={() => setSelectedPostingReportBooking(party)}
                         className="px-3.5 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs transition-colors cursor-pointer flex items-center space-x-1 shadow-xs"
@@ -2585,48 +2736,70 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* =====================================================================
           DEPARTMENT MARGIN MATRIX (COMPACT & PROFESSIONAL - PROFIT PERMISSION ONLY)
           ===================================================================== */}
-      {currentUser.permissions.canViewProfits && (
-        <section className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E2ECE7]">
-            <div>
-              <h3 className="text-sm font-extrabold text-[#192A24] flex items-center space-x-2">
-                <PieIcon className="w-4 h-4 text-[#236B50]" />
-                <span>Department Margin Matrix (Crystal Plaza Hotel)</span>
-              </h3>
-              <p className="text-xs text-[#5A6F66]">
-                Standard margin contribution benchmark across revenue streams
-              </p>
-            </div>
-            <span className="text-xs text-[#5A6F66] font-semibold">Standard Rates</span>
-          </div>
+      {currentUser.permissions.canViewProfits && (() => {
+        const activeBookings = bookings.filter(b => b.status !== 'cancelled');
+        let hallRev = 0, hallCost = 0, foodRev = 0, foodCost = 0, decorRev = 0, decorCost = 0;
+        activeBookings.forEach(b => {
+          const fin = calculateEventFinancials(b);
+          hallRev += fin.hallRevenue;
+          hallCost += fin.hallCost;
+          foodRev += fin.foodRevenue;
+          foodCost += fin.foodCost;
+          decorRev += fin.decorAndAVRevenue;
+          decorCost += fin.decorAndAVCost;
+        });
+        const fmtMargin = (rev: number, cost: number) =>
+          rev > 0 ? `${(((rev - cost) / rev) * 100).toFixed(1)}% Margin` : 'No Data';
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-xs">
-            <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
-              <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
-                <Building className="w-4 h-4 text-[#236B50]" />
-                <span>Banquet Hall Rentals</span>
-              </span>
-              <strong className="text-[#236B50] font-extrabold text-sm">~82.4% Margin</strong>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
-              <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
-                <ChefHat className="w-4 h-4 text-amber-700" />
-                <span>Buffet Food & Catering</span>
-              </span>
-              <strong className="text-[#236B50] font-extrabold text-sm">~68.8% Margin</strong>
+        return (
+          <section className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2ECE7]">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#192A24] flex items-center space-x-2">
+                  <PieIcon className="w-4 h-4 text-[#236B50]" />
+                  <span>Department Margin Matrix (Crystal Plaza Hotel)</span>
+                </h3>
+                <p className="text-xs text-[#5A6F66]">
+                  Live margin contribution computed from recorded banquet bookings
+                </p>
+              </div>
+              <span className="text-xs text-[#5A6F66] font-semibold">Actual Recorded Data</span>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
-              <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
-                <Sparkles className="w-4 h-4 text-blue-700" />
-                <span>Decor & Staging AV</span>
-              </span>
-              <strong className="text-[#236B50] font-extrabold text-sm">~69.2% Margin</strong>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-xs">
+              <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
+                <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
+                  <Building className="w-4 h-4 text-[#236B50]" />
+                  <span>Banquet Hall Rentals</span>
+                </span>
+                <strong className="text-[#236B50] font-extrabold text-sm font-mono tabular-nums">
+                  {fmtMargin(hallRev, hallCost)}
+                </strong>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
+                <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
+                  <ChefHat className="w-4 h-4 text-amber-700" />
+                  <span>Buffet Food &amp; Catering</span>
+                </span>
+                <strong className="text-[#236B50] font-extrabold text-sm font-mono tabular-nums">
+                  {fmtMargin(foodRev, foodCost)}
+                </strong>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[#F6FAF8] border border-[#E2ECE7] flex items-center justify-between">
+                <span className="text-[#3D5A4E] font-medium flex items-center space-x-2">
+                  <Sparkles className="w-4 h-4 text-blue-700" />
+                  <span>Decor &amp; Staging AV</span>
+                </span>
+                <strong className="text-[#236B50] font-extrabold text-sm font-mono tabular-nums">
+                  {fmtMargin(decorRev, decorCost)}
+                </strong>
+              </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       {/* Modal for viewing Posting Report */}
       {selectedPostingReportBooking && (

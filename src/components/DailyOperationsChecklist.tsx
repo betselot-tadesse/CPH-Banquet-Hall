@@ -9,6 +9,9 @@ import {
   Plus,
   CheckCircle2,
   ClipboardList,
+  AlertTriangle,
+  CreditCard,
+  FileText,
 } from 'lucide-react';
 import {
   BookingEvent,
@@ -18,7 +21,9 @@ import {
 import {
   formatCurrency,
   getBookingPaymentSummary,
+  getDaysUntilEvent,
   getLiveTodayInfo,
+  isPartyConfirmedEnded,
 } from '../utils/costCalculations';
 
 interface DailyOperationsChecklistProps {
@@ -36,6 +41,9 @@ interface DailyOperationsChecklistProps {
     mergedChecklist: EventChecklistItem[]
   ) => void;
   onOpenBookingModal?: () => void;
+  onSettleCashBalance?: (booking: BookingEvent) => void;
+  onConfirmFnbFinalReadiness?: (bookingId: string) => void;
+  onInspectBooking?: (booking: BookingEvent) => void;
 }
 
 function buildDynamicTasksForEvent(booking: BookingEvent): EventChecklistItem[] {
@@ -149,6 +157,9 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
   onToggleChecklistItem,
   onAddChecklistItem,
   onOpenBookingModal,
+  onSettleCashBalance,
+  onConfirmFnbFinalReadiness,
+  onInspectBooking,
 }) => {
   const { todayStr, todayDisplayStr } = getLiveTodayInfo();
   const [hallFilter, setHallFilter] = useState<ChecklistHallFilter>('All');
@@ -156,6 +167,50 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
   const [previewUpcoming, setPreviewUpcoming] = useState<boolean>(false);
   const [customTaskByBooking, setCustomTaskByBooking] = useState<Record<string, string>>({});
   const [lastAuditFeedback, setLastAuditFeedback] = useState<string | null>(null);
+
+  // Priority Notification: bookings within 48 hours of event date (daysUntil 0..2)
+  // that have an unresolved balance OR are missing final confirmation from F&B Supervisor.
+  const priorityAlertsAll = useMemo(() => {
+    return bookings
+      .filter((b) => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr))
+      .map((booking) => {
+        const daysUntil = getDaysUntilEvent(booking.eventDate, todayStr);
+        const isWithin48Hours =
+          Number.isFinite(daysUntil) && daysUntil >= 0 && daysUntil <= 2;
+        if (!isWithin48Hours) return null;
+
+        const paySummary = getBookingPaymentSummary(booking);
+        const hasUnresolvedBalance =
+          !paySummary.isBalanceSettled && paySummary.balanceToPay > 0.01;
+        const missingFinalConfirmation =
+          Boolean(booking.isTentative) ||
+          !Boolean(booking.fnbFinalConfirmed) ||
+          booking.status === 'in_preparation';
+
+        if (!hasUnresolvedBalance && !missingFinalConfirmation) return null;
+
+        return {
+          booking,
+          daysUntil,
+          balanceDue: paySummary.balanceToPay,
+          hasUnresolvedBalance,
+          missingFinalConfirmation,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort(
+        (a, b) =>
+          a.daysUntil - b.daysUntil ||
+          b.balanceDue - a.balanceDue ||
+          a.booking.eventDate.localeCompare(b.booking.eventDate)
+      );
+  }, [bookings, todayStr]);
+
+  const priorityAlerts = useMemo(() => {
+    return priorityAlertsAll.filter((item) =>
+      matchesChecklistHall(item.booking, hallFilter)
+    );
+  }, [priorityAlertsAll, hallFilter]);
 
   const todaysEventsAll = useMemo(() => {
     return bookings
@@ -353,6 +408,176 @@ export const DailyOperationsChecklist: React.FC<DailyOperationsChecklistProps> =
           />
         </div>
       </div>
+
+      {/* 48-Hour Priority Notification Banner (Unresolved Balance or Missing F&B Supervisor Final Confirmation) */}
+      {priorityAlertsAll.length > 0 && (
+        <div
+          role="alert"
+          aria-label="Priority Notification for bookings within 48 hours"
+          className="rounded-2xl border-2 border-rose-300 bg-gradient-to-r from-rose-50 via-amber-50/75 to-rose-50/60 p-4 space-y-3 shadow-xs"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-rose-200/80">
+            <div className="flex items-start sm:items-center space-x-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white">
+                    Priority Notification
+                  </span>
+                  <span className="text-xs font-extrabold text-rose-900">
+                    Within 48 Hours of Event Date
+                  </span>
+                </div>
+                <p className="text-xs text-[#3D2529] mt-0.5">
+                  {priorityAlerts.length > 0
+                    ? `${priorityAlerts.length} ${priorityAlerts.length === 1 ? 'booking requires' : 'bookings require'} immediate balance settlement or final confirmation from the F&B Supervisor.`
+                    : `${priorityAlertsAll.length} urgent booking alert${priorityAlertsAll.length > 1 ? 's' : ''} in another hall. Switch to All Halls to review.`}
+                </p>
+              </div>
+            </div>
+
+            {hallFilter !== 'All' && priorityAlerts.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => setHallFilter('All')}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold cursor-pointer self-start sm:self-auto shrink-0"
+              >
+                Show All Halls ({priorityAlertsAll.length})
+              </button>
+            ) : (
+              <span className="text-[11px] font-black font-mono tabular-nums px-2.5 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-200 self-start sm:self-auto shrink-0">
+                {priorityAlerts.length} Urgent
+              </span>
+            )}
+          </div>
+
+          {priorityAlerts.length > 0 && (
+            <div className="space-y-2.5">
+              {priorityAlerts.map(
+                ({
+                  booking,
+                  daysUntil,
+                  balanceDue,
+                  hasUnresolvedBalance,
+                  missingFinalConfirmation,
+                }) => {
+                  const windowLabel =
+                    daysUntil === 0
+                      ? 'Today (<24h)'
+                      : daysUntil === 1
+                      ? 'Tomorrow (24h)'
+                      : 'In 2 Days (48h)';
+
+                  return (
+                    <div
+                      key={booking.id}
+                      className="bg-white rounded-xl border border-rose-200 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-sm text-[#192A24]">
+                            {booking.clientName}
+                          </span>
+                          <span className="text-[11px] font-mono text-[#5A6F66]">
+                            {booking.bookingNumber}
+                          </span>
+                          <span
+                            className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border ${
+                              daysUntil === 0
+                                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                : 'bg-amber-100 text-amber-900 border-amber-200'
+                            }`}
+                          >
+                            {windowLabel}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5A6F66]">
+                          <span className="inline-flex items-center space-x-1">
+                            <Calendar className="w-3.5 h-3.5 text-[#236B50]" />
+                            <strong className="text-[#192A24]">{booking.eventDate}</strong>
+                          </span>
+                          <span className="inline-flex items-center space-x-1">
+                            <Building2 className="w-3.5 h-3.5 text-[#236B50]" />
+                            <span>
+                              {booking.hallName} ({booking.branch})
+                            </span>
+                          </span>
+                          <span className="inline-flex items-center space-x-1 tabular-nums">
+                            <Users className="w-3.5 h-3.5 text-[#236B50]" />
+                            <span>{booking.guestCount} guests</span>
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {hasUnresolvedBalance && (
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 tabular-nums">
+                              <CreditCard className="w-3 h-3 shrink-0" />
+                              <span>Unresolved Balance: {formatCurrency(balanceDue)}</span>
+                            </span>
+                          )}
+                          {missingFinalConfirmation && (
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
+                              <Clock className="w-3 h-3 shrink-0" />
+                              <span>
+                                {booking.isTentative
+                                  ? 'Tentative Hold — Missing F&B Final Confirmation'
+                                  : 'Missing Final Confirmation (F&B Supervisor)'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {hasUnresolvedBalance && onSettleCashBalance && (
+                          <button
+                            type="button"
+                            onClick={() => onSettleCashBalance(booking)}
+                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>Settle Balance</span>
+                          </button>
+                        )}
+                        {missingFinalConfirmation &&
+                          onConfirmFnbFinalReadiness &&
+                          !booking.fnbFinalConfirmed && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onConfirmFnbFinalReadiness(booking.id);
+                                setLastAuditFeedback(
+                                  `Final F&B confirmation recorded for ${booking.clientName} (${booking.bookingNumber}).`
+                                );
+                              }}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Confirm Final</span>
+                            </button>
+                          )}
+                        {onInspectBooking && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectBooking(booking)}
+                            className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-[#F6FAF8] hover:bg-[#E8F2ED] border border-[#D5E5DE] text-[#192A24] text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-[#236B50]" />
+                            <span>Review Sheet</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#E2ECE7]">

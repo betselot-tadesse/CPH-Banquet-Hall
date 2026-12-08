@@ -16,7 +16,17 @@ import {
   INITIAL_WHATSAPP_OFFERS, INITIAL_WHATSAPP_TEMPLATES,
   INITIAL_BANQUET_LEADS, BANQUET_FOLLOW_UP_TEMPLATES
 } from '../data/initialData';
-import { calculateEventFinancials, getBookingPaymentSummary, getFunctionProspectusFinancials } from '../utils/costCalculations';
+import {
+  calculateEventFinancials,
+  getBookingPaymentSummary,
+  getFunctionProspectusFinancials,
+  getDaysUntilEvent,
+  getLiveTodayInfo,
+  isPartyConfirmedEnded,
+  HALL_FIXED_COST_PER_HOUR,
+  calculateHallFixedCost,
+  getDefaultHallHoursForTimeSlot,
+} from '../utils/costCalculations';
 
 const STORAGE_KEYS = {
   USERS: 'aurabanquets_users',
@@ -381,6 +391,7 @@ export class AppStorage {
     let merged = [...loaded, ...missingInitials];
     
     const now = new Date();
+    const { todayStr } = getLiveTodayInfo();
 
     // Ensure financial calculations, payment tracking, and locks are fully populated
     merged = merged.map(b => {
@@ -400,8 +411,14 @@ export class AppStorage {
         };
       }
 
-      // Sync forwarded_to_accounts if initial booking was marked as chef approved awaiting Accounts
-      if (initMatch && initMatch.costingStatus === 'forwarded_to_accounts' && updatedBooking.costingStatus !== 'costed_by_arun' && updatedBooking.costingStatus !== 'approved') {
+      // Sync forwarded_to_accounts if initial booking was marked as chef approved awaiting Accounts (only if event date has arrived)
+      if (
+        initMatch &&
+        initMatch.costingStatus === 'forwarded_to_accounts' &&
+        updatedBooking.costingStatus !== 'costed_by_arun' &&
+        updatedBooking.costingStatus !== 'approved' &&
+        (!updatedBooking.eventDate || updatedBooking.eventDate <= todayStr)
+      ) {
         updatedBooking.costingStatus = 'forwarded_to_accounts';
         updatedBooking.chefApproved = true;
         updatedBooking.chefApprovedAt = initMatch.chefApprovedAt || updatedBooking.chefApprovedAt || '2026-10-08T14:30:00Z';
@@ -439,6 +456,15 @@ export class AppStorage {
         updatedBooking.municipalityFeePercent = 0;
       }
 
+      // Sync Hall Fixed Costing (50 AED/hr) when bookingHours is present
+      if (updatedBooking.bookingHours && updatedBooking.bookingHours > 0) {
+        const rate = updatedBooking.hallCostPerHour && updatedBooking.hallCostPerHour > 0
+          ? updatedBooking.hallCostPerHour
+          : HALL_FIXED_COST_PER_HOUR;
+        updatedBooking.hallCostPerHour = rate;
+        updatedBooking.hallDirectCost = calculateHallFixedCost(updatedBooking.bookingHours, updatedBooking.hallDirectCost, rate);
+      }
+
       // Compute exact Total Bill, Advance & Balance to Pay consistently
       const summary = getBookingPaymentSummary(updatedBooking);
       updatedBooking.totalBillPayable = summary.totalBill;
@@ -446,6 +472,11 @@ export class AppStorage {
       updatedBooking.balanceToPay = summary.balanceToPay;
       if (summary.isBalanceSettled && !updatedBooking.finalPaymentConfirmed) {
         updatedBooking.finalPaymentConfirmed = true;
+      }
+
+      // Hall-Only parties never require kitchen/food costing and are handled solely by F&B Supervisor
+      if (!updatedBooking.hasFoodFromHotel && updatedBooking.costingStatus === 'party_ended_pending_chef') {
+        updatedBooking.costingStatus = 'not_started';
       }
 
       // Auto-lock if chef finished or accounts costed
@@ -468,6 +499,33 @@ export class AppStorage {
         }
       }
 
+      // Strict Business Rule:
+      // 1) A party whose registered eventDate has NOT arrived yet (> todayStr) cannot have ended or completed.
+      // 2) A party cannot be 'completed' without explicit F&B confirmation (partyEnded === true).
+      if (updatedBooking.status !== 'cancelled' && updatedBooking.eventDate && updatedBooking.eventDate > todayStr) {
+        updatedBooking.partyEnded = false;
+        updatedBooking.partyEndedAt = undefined;
+        updatedBooking.partyEndedConfirmedBy = undefined;
+        if (updatedBooking.status === 'completed') {
+          updatedBooking.status = 'confirmed';
+        }
+        if (
+          updatedBooking.costingStatus === 'party_ended_pending_chef' ||
+          updatedBooking.costingStatus === 'forwarded_to_accounts' ||
+          updatedBooking.costingStatus === 'costed_by_arun' ||
+          updatedBooking.costingStatus === 'approved'
+        ) {
+          updatedBooking.costingStatus = 'not_started';
+          updatedBooking.postingReportGenerated = false;
+          updatedBooking.chefApproved = false;
+          updatedBooking.chefApprovedAt = undefined;
+          updatedBooking.arunCostedAt = undefined;
+          updatedBooking.lockDetails = undefined;
+        }
+      } else if (updatedBooking.status === 'completed' && !updatedBooking.partyEnded) {
+        updatedBooking.status = 'confirmed';
+      }
+
       return updatedBooking;
     });
 
@@ -476,14 +534,38 @@ export class AppStorage {
   }
 
   static setBookings(bookings: BookingEvent[]): void {
+    const { todayStr } = getLiveTodayInfo();
     const normalized = bookings.map(b => {
-      const summary = getBookingPaymentSummary(b);
-      return {
+      const isFutureEvent = Boolean(b.status !== 'cancelled' && b.eventDate && b.eventDate > todayStr);
+      const normalizedPartyEnded = isFutureEvent ? false : Boolean(b.partyEnded);
+      const normalizedStatus =
+        isFutureEvent && b.status === 'completed'
+          ? 'confirmed'
+          : b.status === 'completed' && !normalizedPartyEnded
+          ? 'confirmed'
+          : b.status;
+
+      const resolvedHallRate = b.hallCostPerHour && b.hallCostPerHour > 0 ? b.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
+      const resolvedHallDirectCost = b.bookingHours && b.bookingHours > 0
+        ? calculateHallFixedCost(b.bookingHours, b.hallDirectCost, resolvedHallRate)
+        : b.hallDirectCost;
+
+      const sanitized: BookingEvent = {
         ...b,
+        hallCostPerHour: b.bookingHours && b.bookingHours > 0 ? resolvedHallRate : b.hallCostPerHour,
+        hallDirectCost: resolvedHallDirectCost,
+        status: normalizedStatus,
+        partyEnded: normalizedPartyEnded,
+        partyEndedAt: normalizedPartyEnded ? b.partyEndedAt : undefined,
+        partyEndedConfirmedBy: normalizedPartyEnded ? b.partyEndedConfirmedBy : undefined,
+      };
+      const summary = getBookingPaymentSummary(sanitized);
+      return {
+        ...sanitized,
         totalBillPayable: summary.totalBill,
         depositPaid: summary.totalPaid,
         balanceToPay: summary.balanceToPay,
-        finalPaymentConfirmed: Boolean(b.finalPaymentConfirmed) || (summary.totalBill > 0 && summary.balanceToPay <= 0.01),
+        finalPaymentConfirmed: Boolean(sanitized.finalPaymentConfirmed) || (summary.totalBill > 0 && summary.balanceToPay <= 0.01),
       };
     });
     saveToStorage(STORAGE_KEYS.BOOKINGS, normalized);
@@ -585,6 +667,9 @@ export class AppStorage {
     const bookings = this.getBookings();
     const target = bookings.find(b => b.id === bookingId);
     if (!target) throw new Error('Booking not found');
+    if (target.status === 'completed' || target.partyEnded || isPartyConfirmedEnded(target)) {
+      throw new Error('Completed banquet bookings cannot be cancelled.');
+    }
 
     const updated: BookingEvent = {
       ...target,
@@ -720,12 +805,14 @@ export class AppStorage {
     // 3. Accounts: parties forwarded by Executive Chef awaiting purchasing prices
     try {
       const rawBookings = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS);
+      const { todayStr } = getLiveTodayInfo();
       let updatedList = [...loaded];
       let hasNew = false;
 
-      // 1. Prompt for F&B Supervisor
+      // 1. Prompt for F&B Supervisor (only once party eventDate has arrived/passed)
       const unconfirmedEnded = rawBookings.filter(b => 
-        b.eventDate <= '2026-10-14' && 
+        Boolean(b.eventDate) &&
+        b.eventDate <= todayStr && 
         !b.partyEnded && 
         b.status !== 'cancelled'
       );
@@ -796,12 +883,9 @@ export class AppStorage {
         }
       });
 
-      // 4. F&B Supervisor: Mandatory Balance Settlement Required for Ended Parties!
-      const todayIso = new Date().toISOString().substring(0, 10);
+      // 4. F&B Supervisor: Mandatory Balance Settlement Required for F&B-Confirmed Ended Parties!
       const endedPartiesWithBalance = rawBookings.filter(b => {
-        if (b.status === 'cancelled') return false;
-        const isEnded = b.partyEnded || b.status === 'completed' || (Boolean(b.eventDate) && b.eventDate < todayIso);
-        if (!isEnded) return false;
+        if (!isPartyConfirmedEnded(b, todayStr)) return false;
         const summary = getBookingPaymentSummary(b);
         return summary.balanceToPay > 0.01 && !summary.isBalanceSettled;
       });
@@ -822,6 +906,49 @@ export class AppStorage {
             bookingId: pb.id,
             isRead: false,
             actionRequired: 'settle_balance',
+          });
+          hasNew = true;
+        }
+      });
+
+      // 5. 5-Day Advance Party Reminder for F&B Supervisor, Executive Chef, and Marketing
+      const activeNearbyParties = rawBookings.filter((b) => {
+        if (b.status === 'cancelled' || isPartyConfirmedEnded(b, todayStr)) return false;
+        const daysUntil = getDaysUntilEvent(b.eventDate, todayStr);
+        return Number.isFinite(daysUntil) && daysUntil >= 0 && daysUntil <= 5;
+      });
+
+      const activeNearbyKeys = new Set(activeNearbyParties.map((b) => `notif_5d_${b.id}_${b.eventDate}`));
+      const beforeCleanupCount = updatedList.length;
+      updatedList = updatedList.filter((n) => {
+        if (n.type !== 'upcoming_party_5d_reminder') return true;
+        return activeNearbyKeys.has(n.id);
+      });
+      if (updatedList.length !== beforeCleanupCount) {
+        hasNew = true;
+      }
+
+      activeNearbyParties.forEach((pb) => {
+        const notifId = `notif_5d_${pb.id}_${pb.eventDate}`;
+        const exists = updatedList.some((n) => n.id === notifId);
+        if (!exists) {
+          const daysUntil = getDaysUntilEvent(pb.eventDate, todayStr);
+          const countdownLabel =
+            daysUntil === 0
+              ? 'Today'
+              : daysUntil === 1
+              ? 'Tomorrow (1 Day Left)'
+              : `In ${daysUntil} Days`;
+          const foodTag = pb.hasFoodFromHotel ? 'Hotel Food & Beverage' : 'Hall Only (Supervisor Managed)';
+          updatedList.unshift({
+            id: notifId,
+            timestamp: new Date().toISOString().replace('T', ' ').substring(0, 16),
+            title: `⏰ 5-Day Party Reminder (${countdownLabel}): ${pb.clientName}`,
+            message: `${pb.eventType || 'Banquet Party'} on ${pb.eventDate} at ${pb.hallName} (${pb.branch}) • ${pb.guestCount} guests • ${foodTag}. F&B, Kitchen, and Marketing teams please review readiness.`,
+            type: 'upcoming_party_5d_reminder',
+            targetRoles: ['fnb_supervisor', 'banquet_manager', 'executive_chef', 'marketing_executive'],
+            bookingId: pb.id,
+            isRead: false,
           });
           hasNew = true;
         }
@@ -1198,6 +1325,7 @@ export class AppStorage {
       bookingDate: new Date().toISOString().substring(0, 10),
       eventDate,
       timeSlot: 'evening',
+      bookingHours: getDefaultHallHoursForTimeSlot('evening'),
       hallId: selectedHall.id,
       hallName: selectedHall.name,
       hallSection: 'Full Banquet Hall',
@@ -1211,7 +1339,8 @@ export class AppStorage {
       foodPricePerGuestCharged: foodPrice,
       packageFixedPriceCharged: 0,
       hallRentalCharged: 0,
-      hallDirectCost: selectedHall?.cleaningFee || 0,
+      hallCostPerHour: HALL_FIXED_COST_PER_HOUR,
+      hallDirectCost: calculateHallFixedCost(getDefaultHallHoursForTimeSlot('evening'), 0, HALL_FIXED_COST_PER_HOUR),
       foodCostPerGuestTheoretical: 0,
       decorAndAVCharged: 0,
       decorAndAVCost: 0,

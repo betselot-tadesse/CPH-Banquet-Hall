@@ -114,7 +114,9 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
 
   const [costingModalBooking, setCostingModalBooking] = useState<BookingEvent | null>(null);
   const [selectedPostingReportBooking, setSelectedPostingReportBooking] = useState<BookingEvent | null>(null);
-  const costedPostingParties = bookings.filter(b => b.costingStatus === 'costed_by_arun' || b.postingReportGenerated);
+  const costedPostingParties = bookings.filter(
+    b => b.hasFoodFromHotel && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated)
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'warning' | 'info'; text: string } | null>(null);
@@ -124,9 +126,9 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
   // ==========================================
   const foodBookings = bookings.filter(b => b.hasFoodFromHotel);
   const [selectedBookingId, setSelectedBookingId] = useState<string>(
-    foodBookings[0]?.id || bookings[0]?.id || ''
+    foodBookings[0]?.id || ''
   );
-  const targetBooking = bookings.find(b => b.id === selectedBookingId) || foodBookings[0] || bookings[0];
+  const targetBooking = foodBookings.find(b => b.id === selectedBookingId) || foodBookings[0] || null;
 
   // Standalone / Quick Party Buffet Calculator State
   const [partyGuests, setPartyGuests] = useState<number>(30); // 30 guests default

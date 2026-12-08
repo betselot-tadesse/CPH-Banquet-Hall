@@ -11,6 +11,7 @@ import {
   calculateEventFinancials,
   getBookingPaymentSummary,
   getLiveTodayInfo,
+  isPartyConfirmedEnded,
 } from './costCalculations';
 
 export type AiFocusArea =
@@ -195,8 +196,7 @@ export function buildAiAnalysisSnapshot({
     totalCollectedAED += pay.totalPaid;
     totalOutstandingAED += pay.balanceToPay;
 
-    const isEnded =
-      b.partyEnded || b.status === 'completed' || b.eventDate <= todayStr;
+    const isEnded = isPartyConfirmedEnded(b, todayStr);
     if (canViewRevenue && isEnded && pay.balanceToPay > 1 && !pay.isBalanceSettled) {
       unsettledEndedParties.push({
         bookingNumber: b.bookingNumber,

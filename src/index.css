@@ -32,6 +32,11 @@
     margin: 8mm 10mm;
   }
 
+  @page presentation-landscape {
+    size: A4 landscape;
+    margin: 6mm;
+  }
+
   *, *:before, *:after {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -75,6 +80,11 @@
     background: #ffffff !important;
     page-break-inside: avoid;
     break-inside: avoid;
+  }
+
+  .presentation-slide-page {
+    page: presentation-landscape;
+    min-height: 185mm !important;
   }
 
   .page-break {

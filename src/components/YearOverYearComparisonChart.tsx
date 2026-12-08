@@ -87,13 +87,7 @@ export const YearOverYearComparisonChart: React.FC<YearOverYearComparisonChartPr
       });
     } else if (report?.historicalBanquetRevenue !== undefined) {
       revenue = report.historicalBanquetRevenue;
-      directCosts =
-        report.historicalDirectCosts !== undefined
-          ? report.historicalDirectCosts
-          : revenue * 0.32;
-    } else if (report?.roasMultiplier && report?.adSpendAED) {
-      revenue = report.adSpendAED * report.roasMultiplier;
-      directCosts = revenue * 0.32;
+      directCosts = report.historicalDirectCosts ?? 0;
     }
 
     const adSpend = report?.adSpendAED || 0;

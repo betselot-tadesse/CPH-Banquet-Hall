@@ -11,7 +11,12 @@ import {
 } from 'recharts';
 import { TrendingUp, Calendar, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { BookingEvent, InquiryStage, MetaAdMonthlyReport } from '../types';
-import { calculateEventFinancials, formatCurrency, getLiveTodayInfo } from '../utils/costCalculations';
+import {
+  calculateEventFinancials,
+  formatCurrency,
+  getLiveTodayInfo,
+  isPartyConfirmedEnded,
+} from '../utils/costCalculations';
 import { AppStorage } from '../services/storage';
 
 type ProjectionBasis = 'pipeline_model' | 'yoy_target' | 'monthly_goal';
@@ -83,7 +88,7 @@ export const RevenueVsProjectedAreaChart: React.FC<RevenueVsProjectedAreaChartPr
             (s, b) => s + calculateEventFinancials(b).subtotalRevenue,
             0
           ) / nonCancelledBookings.length
-        : 8500;
+        : 0;
 
     // Average monthly revenue across recorded active months of selectedYear (used as run-rate fallback when prior year has 0)
     const activeCurrentYearRevs: number[] = [];
@@ -100,7 +105,7 @@ export const RevenueVsProjectedAreaChart: React.FC<RevenueVsProjectedAreaChartPr
     const ytdRunRateAvg =
       activeCurrentYearRevs.length > 0
         ? activeCurrentYearRevs.reduce((s, v) => s + v, 0) / activeCurrentYearRevs.length
-        : monthlyRevenueGoal;
+        : 0;
 
     // Compute Year-over-Year growth multiplier on matched months where both selectedYear & selectedYear-1 have actuals
     let matchedCurrSum = 0;
@@ -128,8 +133,8 @@ export const RevenueVsProjectedAreaChart: React.FC<RevenueVsProjectedAreaChartPr
     // Capped multiplier to prevent wild skew from small-base months
     const yoyFactor =
       matchedPrevSum > 0
-        ? Math.min(2.5, Math.max(1.1, matchedCurrSum / matchedPrevSum))
-        : 1.2;
+        ? Math.min(2.5, Math.max(1.0, matchedCurrSum / matchedPrevSum))
+        : 1.0;
 
     let runningActual = 0;
     let runningProjected = 0;
@@ -142,10 +147,10 @@ export const RevenueVsProjectedAreaChart: React.FC<RevenueVsProjectedAreaChartPr
 
       const monthBookings = nonCancelledBookings.filter(b => b.eventDate?.startsWith(monthKey));
       const realizedBookings = monthBookings.filter(
-        b => b.eventDate < todayStr || b.partyEnded || b.status === 'completed'
+        b => isPartyConfirmedEnded(b, todayStr)
       );
       const upcomingConfirmed = monthBookings.filter(
-        b => b.eventDate >= todayStr && !b.partyEnded && b.status !== 'completed'
+        b => !isPartyConfirmedEnded(b, todayStr)
       );
 
       const realizedBookingsRev = realizedBookings.reduce(

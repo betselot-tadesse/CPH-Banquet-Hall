@@ -394,6 +394,12 @@ app.patch('/api/bookings/:id/chef-finish', extractUserRole, (req: AuthenticatedR
 
   const booking = serverBookings[bookingIndex];
 
+  if (!booking.hasFoodFromHotel) {
+    return res.status(400).json({
+      error: 'Hall-Only bookings without hotel food do not require kitchen costing and are handled solely by the F&B Supervisor.'
+    });
+  }
+
   // Check if locked
   if (booking.lockDetails?.isLocked && !booking.lockDetails?.unlockApprovedAt) {
     return res.status(403).json({ 
@@ -469,6 +475,12 @@ app.patch('/api/bookings/:id/accounts-costing', extractUserRole, (req: Authentic
   }
 
   const booking = serverBookings[bookingIndex];
+
+  if (!booking.hasFoodFromHotel) {
+    return res.status(400).json({
+      error: 'Hall-Only bookings without hotel food do not require Accounts food costing and are handled solely by the F&B Supervisor.'
+    });
+  }
 
   if (!entries || !Array.isArray(entries) || entries.length === 0) {
     return res.status(400).json({ error: 'No costing entries provided.' });
@@ -636,8 +648,10 @@ app.post('/api/bookings/:id/payments', extractUserRole, (req: AuthenticatedReque
 // 6.5 PATCH /api/bookings/:id/confirm-party-ended - Rule: Francis confirms party ended, prompt mandatory balance settlement!
 app.patch('/api/bookings/:id/confirm-party-ended', extractUserRole, (req: AuthenticatedRequest, res: Response) => {
   const role = req.userRole;
-  if (role === 'general_manager') {
-    return res.status(403).json({ error: 'Permission Denied: General Manager has view-only access.' });
+  if (role !== 'fnb_supervisor' && role !== 'banquet_manager' && role !== 'admin') {
+    return res.status(403).json({
+      error: 'Permission Denied: Only F&B Supervisor or Banquet Manager can confirm party conclusion.'
+    });
   }
 
   const { id } = req.params;
@@ -645,31 +659,37 @@ app.patch('/api/bookings/:id/confirm-party-ended', extractUserRole, (req: Authen
   if (bookingIndex === -1) return res.status(404).json({ error: 'Booking not found.' });
 
   const booking = serverBookings[bookingIndex];
+  const hasHotelFood = Boolean(booking.hasFoodFromHotel);
+
   booking.partyEnded = true;
   booking.partyEndedAt = new Date().toISOString();
-  booking.partyEndedConfirmedBy = req.userName || 'Francis D\'Souza';
+  booking.partyEndedConfirmedBy = req.userName || 'F&B Supervisor';
   booking.status = 'completed';
-  booking.costingStatus = 'party_ended_pending_chef';
+  booking.costingStatus = hasHotelFood ? 'party_ended_pending_chef' : 'not_started';
 
   serverBookings[bookingIndex] = booking;
 
   addServerAuditLog(
     'Party Ended Confirmed by Supervisor',
-    `Francis D'Souza confirmed party ended for ${booking.clientName} (${booking.bookingNumber}).`,
+    hasHotelFood
+      ? `${req.userName || 'F&B Supervisor'} confirmed party ended for ${booking.clientName} (${booking.bookingNumber}). Forwarded to Executive Chef costing queue.`
+      : `${req.userName || 'F&B Supervisor'} confirmed Hall-Only party ended for ${booking.clientName} (${booking.bookingNumber}). Handled solely by F&B Supervisor (no food costing required).`,
     'Booking',
     { id: req.userId, name: req.userName }
   );
 
-  // Notify Chef Karim
-  dispatchServerNotification(
-    'Party Concluded - Chef Kitchen Stamping Required',
-    `Party for ${booking.clientName} (${booking.bookingNumber}) concluded on ${booking.eventDate}. Chef Karim must log kitchen quantities.`,
-    'chef_action_required',
-    ['executive_chef', 'general_manager'],
-    booking.id
-  );
+  // Notify Chef Karim only when the banquet includes hotel food
+  if (hasHotelFood) {
+    dispatchServerNotification(
+      'Party Concluded - Chef Kitchen Stamping Required',
+      `Party for ${booking.clientName} (${booking.bookingNumber}) concluded on ${booking.eventDate}. Chef Karim must log kitchen quantities.`,
+      'chef_action_required',
+      ['executive_chef', 'general_manager'],
+      booking.id
+    );
+  }
 
-  // Mandatory Francis Balance Settlement Notification
+  // Mandatory Supervisor Balance Settlement Notification
   const paymentsTotal = (booking.payments || []).reduce((sum, p) => sum + p.amount, 0);
   const deposit = paymentsTotal > 0 ? paymentsTotal : (booking.depositPaid || 0);
   const balance = Math.max(0, (booking.totalBillPayable || 0) - deposit);
@@ -677,14 +697,20 @@ app.patch('/api/bookings/:id/confirm-party-ended', extractUserRole, (req: Authen
   if (balance > 0 || !booking.finalPaymentConfirmed) {
     dispatchServerNotification(
       `⚠️ Mandatory: Settle Balance for ${booking.clientName}`,
-      `Party for ${booking.clientName} (${booking.bookingNumber}) on ${booking.eventDate} has ended. Outstanding balance of AED ${balance.toFixed(2)} must be collected and settled immediately by Francis. This is mandatory.`,
+      `Party for ${booking.clientName} (${booking.bookingNumber}) on ${booking.eventDate} has ended. Outstanding balance of AED ${balance.toFixed(2)} must be collected and settled immediately by F&B Supervisor. This is mandatory.`,
       'mandatory_settle_balance' as any,
       ['fnb_supervisor', 'banquet_manager', 'general_manager'],
       booking.id
     );
   }
 
-  res.json({ success: true, booking, message: 'Party conclusion confirmed and balance settlement notification dispatched.' });
+  res.json({
+    success: true,
+    booking,
+    message: hasHotelFood
+      ? 'Party conclusion confirmed and balance settlement notification dispatched.'
+      : 'Hall-Only party conclusion confirmed and handled by F&B Supervisor (no food costing required).'
+  });
 });
 
 // 7. Unlock Request & GM Approval (Booking Lock After Finish)

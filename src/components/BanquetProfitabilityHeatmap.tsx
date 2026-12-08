@@ -13,7 +13,6 @@ import { Grid3X3, TrendingUp, Calendar } from 'lucide-react';
 import { BookingEvent, MetaAdMonthlyReport } from '../types';
 import { calculateEventFinancials, formatCurrency, getLiveTodayInfo } from '../utils/costCalculations';
 
-type GroupingMode = 'menu_tier' | 'event_type';
 type MetricMode = 'gross_margin' | 'net_after_ads';
 
 interface BanquetProfitabilityHeatmapProps {
@@ -41,8 +40,6 @@ interface HeatmapCellDatum {
   activeMarginPct: number;
   profitPerBanquetAED: number;
   hasData: boolean;
-  isHistoricalAggregate: boolean;
-  campaignNote?: string;
 }
 
 const MONTHS = [
@@ -60,46 +57,18 @@ const MONTHS = [
   { num: 12, short: 'Dec', full: 'December' },
 ];
 
-const TIER_DEFINITIONS: { key: string; label: string }[] = [
-  { key: '100_aed', label: 'Royal 100 AED' },
-  { key: '80_aed', label: 'Deluxe 80 AED' },
-  { key: '60_aed', label: 'Classic 60 AED' },
-  { key: 'hall_only', label: 'Hall Only / Custom' },
+const HALL_CATEGORIES: { key: 'floor_1_big_hall' | 'suite_room_hall'; label: string }[] = [
+  { key: 'floor_1_big_hall', label: 'Floor 1 Big Hall' },
+  { key: 'suite_room_hall', label: 'Suite Room Hall' },
 ];
 
-function classifyBookingTier(b: BookingEvent): { key: string; label: string } {
-  if (!b.hasFoodFromHotel || b.agreementType === 'hall_only') {
-    return { key: 'hall_only', label: 'Hall Only / Custom' };
+function classifyHallCategory(b: BookingEvent): 'floor_1_big_hall' | 'suite_room_hall' {
+  const id = (b.hallId || '').toLowerCase();
+  const hallLabel = `${b.hallName || ''} ${b.venueFloor || ''}`.toLowerCase();
+  if (id === 'hall_suite_room' || hallLabel.includes('suite')) {
+    return 'suite_room_hall';
   }
-  if (b.buffetTier === '100_aed' || (b.foodPricePerGuestCharged || 0) >= 95) {
-    return { key: '100_aed', label: 'Royal 100 AED' };
-  }
-  if (b.buffetTier === '80_aed' || ((b.foodPricePerGuestCharged || 0) >= 75 && (b.foodPricePerGuestCharged || 0) < 95)) {
-    return { key: '80_aed', label: 'Deluxe 80 AED' };
-  }
-  if (b.buffetTier === '60_aed' || ((b.foodPricePerGuestCharged || 0) > 0 && (b.foodPricePerGuestCharged || 0) < 75)) {
-    return { key: '60_aed', label: 'Classic 60 AED' };
-  }
-  return { key: 'hall_only', label: 'Hall Only / Custom' };
-}
-
-function classifyEventType(b: BookingEvent): { key: string; label: string } {
-  const raw = (b.eventType || '').trim();
-  const lower = raw.toLowerCase();
-  if (!lower) return { key: 'general_banquet', label: 'General Banquet' };
-  if (lower.includes('wed') || lower.includes('nikkah') || lower.includes('walima') || lower.includes('engagement')) {
-    return { key: 'wedding', label: 'Wedding & Reception' };
-  }
-  if (lower.includes('corp') || lower.includes('conf') || lower.includes('meeting') || lower.includes('gala') || lower.includes('seminar')) {
-    return { key: 'corporate', label: 'Corporate & Gala' };
-  }
-  if (lower.includes('birth') || lower.includes('kids') || lower.includes('baby')) {
-    return { key: 'birthday', label: 'Birthday Party' };
-  }
-  if (lower.includes('anniv') || lower.includes('family') || lower.includes('get-together') || lower.includes('reunion')) {
-    return { key: 'family', label: 'Family & Get-Together' };
-  }
-  return { key: raw.toLowerCase().replace(/[^a-z0-9]+/g, '_'), label: raw };
+  return 'floor_1_big_hall';
 }
 
 function getHeatColor(marginPct: number, hasData: boolean): {
@@ -153,7 +122,7 @@ const HeatCellShape: React.FC<HeatCellShapeProps> = ({
 
   const gap = 4;
   const cellW = Math.max(20, plotArea.width / 12 - gap);
-  const cellH = Math.max(26, plotArea.height / Math.max(1, totalRows) - gap);
+  const cellH = Math.max(30, plotArea.height / Math.max(1, totalRows) - gap);
   const x = cx - cellW / 2;
   const y = cy - cellH / 2;
 
@@ -205,20 +174,17 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([defaultYear, 2026, 2025]);
-    marketingReports.forEach(r => {
-      const yr = parseInt(r.monthKey.substring(0, 4), 10);
-      if (!isNaN(yr) && yr >= 2020 && yr <= 2035) years.add(yr);
-    });
     bookings.forEach(b => {
       if (b.status === 'cancelled' || !b.eventDate) return;
       const yr = parseInt(b.eventDate.substring(0, 4), 10);
       if (!isNaN(yr) && yr >= 2020 && yr <= 2035) years.add(yr);
     });
     return Array.from(years).sort((a, b) => b - a);
-  }, [defaultYear, marketingReports, bookings]);
+  }, [defaultYear, bookings]);
 
   const [selectedYear, setSelectedYear] = useState<number>(defaultYear);
-  const [groupingMode, setGroupingMode] = useState<GroupingMode>('menu_tier');
+  const [activeMetric, setActiveMetric] = useState<MetricMode>('gross_margin');
+  const [selectedCell, setSelectedCell] = useState<HeatmapCellDatum | null>(null);
 
   const yearLiveBookings = useMemo(
     () =>
@@ -228,47 +194,10 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
     [bookings, selectedYear]
   );
 
-  // Default to Net Margin (incl. Meta Ads) when viewing ledger-only years so monthly variance stands out immediately,
-  // or Gross Margin % when itemized live banquet bookings exist; user can freely switch anytime.
-  const [metricOverride, setMetricOverride] = useState<MetricMode | null>(null);
-  const activeMetric: MetricMode =
-    metricOverride ?? (yearLiveBookings.length > 0 ? 'gross_margin' : 'net_after_ads');
-
-  const [selectedCell, setSelectedCell] = useState<HeatmapCellDatum | null>(null);
-
   const { rowDefs, cells } = useMemo(() => {
-    const rowMap = new Map<string, string>();
-    const hasUnitemizedHistorical = MONTHS.some(m => {
-      const monthKey = `${selectedYear}-${String(m.num).padStart(2, '0')}`;
-      const hasLive = yearLiveBookings.some(b => b.eventDate.startsWith(monthKey));
-      if (hasLive) return false;
-      const rep = marketingReports.find(r => r.monthKey === monthKey);
-      return Boolean(
-        rep &&
-          ((rep.historicalBanquetRevenue ?? 0) > 0 || (rep.historicalPartiesCount ?? 0) > 0)
-      );
-    });
-
-    if (groupingMode === 'menu_tier') {
-      if (yearLiveBookings.length > 0) {
-        TIER_DEFINITIONS.forEach(t => rowMap.set(t.key, t.label));
-      }
-      if (hasUnitemizedHistorical || yearLiveBookings.length === 0) {
-        rowMap.set('historical_ledger', 'CPH1 Banquet Ledger');
-      }
-    } else {
-      yearLiveBookings.forEach(b => {
-        const cls = classifyEventType(b);
-        rowMap.set(cls.key, cls.label);
-      });
-      if (hasUnitemizedHistorical || yearLiveBookings.length === 0) {
-        rowMap.set('historical_ledger', 'CPH1 Banquet Ledger');
-      }
-    }
-
-    const rows = Array.from(rowMap.entries()).map(([key, label], idx) => ({
-      key,
-      label,
+    const rows = HALL_CATEGORIES.map((hall, idx) => ({
+      key: hall.key,
+      label: hall.label,
       rowIndex: idx,
     }));
 
@@ -285,90 +214,9 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
         );
         const monthAdSpend = report?.adSpendAED ?? 0;
 
-        if (row.key === 'historical_ledger') {
-          if (
-            monthBookings.length === 0 &&
-            report &&
-            ((report.historicalBanquetRevenue ?? 0) > 0 || (report.historicalPartiesCount ?? 0) > 0)
-          ) {
-            const rev = report.historicalBanquetRevenue ?? 0;
-            const directCosts =
-              report.historicalDirectCosts !== undefined
-                ? report.historicalDirectCosts
-                : rev * 0.32;
-            const parties =
-              report.historicalPartiesCount !== undefined
-                ? report.historicalPartiesCount
-                : rev > 0
-                ? Math.max(1, Math.round(rev / 10000))
-                : 0;
-            const guests = report.historicalGuestsCount ?? parties * 60;
-            const grossProfit = rev - directCosts;
-            const netProfit = grossProfit - monthAdSpend;
-            const grossMarginPct = rev > 0 ? (grossProfit / rev) * 100 : 0;
-            const netMarginPct = rev > 0 ? (netProfit / rev) * 100 : 0;
-            const activeMarginPct =
-              activeMetric === 'gross_margin' ? grossMarginPct : netMarginPct;
-            const activeProfit =
-              activeMetric === 'gross_margin' ? grossProfit : netProfit;
-
-            matrixCells.push({
-              monthIndex: monthIdx,
-              rowIndex: row.rowIndex,
-              monthShort: m.short,
-              monthFull: `${m.full} ${selectedYear}`,
-              monthKey,
-              rowKey: row.key,
-              rowLabel: row.label,
-              partiesCount: parties,
-              guestsCount: guests,
-              revenueAED: rev,
-              directCostsAED: directCosts,
-              adSpendAED: monthAdSpend,
-              grossProfitAED: grossProfit,
-              netProfitAED: netProfit,
-              grossMarginPct,
-              netMarginPct,
-              activeMarginPct,
-              profitPerBanquetAED: parties > 0 ? activeProfit / parties : 0,
-              hasData: true,
-              isHistoricalAggregate: true,
-              campaignNote: report.topPerformingCampaign,
-            });
-            return;
-          }
-
-          matrixCells.push({
-            monthIndex: monthIdx,
-            rowIndex: row.rowIndex,
-            monthShort: m.short,
-            monthFull: `${m.full} ${selectedYear}`,
-            monthKey,
-            rowKey: row.key,
-            rowLabel: row.label,
-            partiesCount: 0,
-            guestsCount: 0,
-            revenueAED: 0,
-            directCostsAED: 0,
-            adSpendAED: 0,
-            grossProfitAED: 0,
-            netProfitAED: 0,
-            grossMarginPct: 0,
-            netMarginPct: 0,
-            activeMarginPct: 0,
-            profitPerBanquetAED: 0,
-            hasData: false,
-            isHistoricalAggregate: true,
-          });
-          return;
-        }
-
-        // Live itemized BookingEvent aggregation for this Banquet Type x Month
-        const matchingBookings = monthBookings.filter(b => {
-          const cls =
-            groupingMode === 'menu_tier' ? classifyBookingTier(b) : classifyEventType(b);
-          return cls.key === row.key;
-        });
+        const matchingBookings = monthBookings.filter(
+          b => classifyHallCategory(b) === row.key
+        );
 
         if (matchingBookings.length === 0) {
           matrixCells.push({
@@ -391,7 +239,6 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
             activeMarginPct: 0,
             profitPerBanquetAED: 0,
             hasData: false,
-            isHistoricalAggregate: false,
           });
           return;
         }
@@ -406,7 +253,7 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
           guests += b.guestCount || 0;
         });
 
-        // Pro-rate monthly Meta ad spend by revenue share if month has multiple banquet types
+        // Pro-rate monthly Meta ad spend across halls by revenue share
         const allocatedAdSpend =
           monthTotalRevenue > 0
             ? monthAdSpend * (rev / monthTotalRevenue)
@@ -441,13 +288,12 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
           activeMarginPct,
           profitPerBanquetAED: activeProfit / matchingBookings.length,
           hasData: true,
-          isHistoricalAggregate: false,
         });
       });
     });
 
     return { rowDefs: rows, cells: matrixCells };
-  }, [selectedYear, yearLiveBookings, marketingReports, groupingMode, activeMetric]);
+  }, [selectedYear, yearLiveBookings, marketingReports, activeMetric]);
 
   const insights = useMemo(() => {
     const activeCells = cells.filter(c => c.hasData && c.revenueAED > 0);
@@ -455,8 +301,8 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
       return {
         hasAnyData: false,
         peakCell: null as HeatmapCellDatum | null,
-        topTypeLabel: '—',
-        topTypeMarginPct: 0,
+        topHallLabel: '—',
+        topHallMarginPct: 0,
         avgProfitPerBanquet: 0,
         totalActiveParties: 0,
       };
@@ -468,13 +314,12 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
         b.profitPerBanquetAED - a.profitPerBanquetAED
     )[0];
 
-    // Aggregate per Banquet Type
-    const typeTotals = new Map<
+    const hallTotals = new Map<
       string,
       { label: string; rev: number; profit: number; parties: number }
     >();
     activeCells.forEach(c => {
-      const cur = typeTotals.get(c.rowKey) || {
+      const cur = hallTotals.get(c.rowKey) || {
         label: c.rowLabel,
         rev: 0,
         profit: 0,
@@ -484,10 +329,10 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
       cur.profit +=
         activeMetric === 'gross_margin' ? c.grossProfitAED : c.netProfitAED;
       cur.parties += c.partiesCount;
-      typeTotals.set(c.rowKey, cur);
+      hallTotals.set(c.rowKey, cur);
     });
 
-    const sortedTypes = Array.from(typeTotals.values())
+    const sortedHalls = Array.from(hallTotals.values())
       .map(t => ({
         ...t,
         marginPct: t.rev > 0 ? (t.profit / t.rev) * 100 : 0,
@@ -503,14 +348,14 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
     return {
       hasAnyData: true,
       peakCell,
-      topTypeLabel: sortedTypes[0]?.label || '—',
-      topTypeMarginPct: sortedTypes[0]?.marginPct || 0,
+      topHallLabel: sortedHalls[0]?.label || '—',
+      topHallMarginPct: sortedHalls[0]?.marginPct || 0,
       avgProfitPerBanquet: totalParties > 0 ? totalProfit / totalParties : 0,
       totalActiveParties: totalParties,
     };
   }, [cells, activeMetric]);
 
-  const chartHeight = Math.max(170, rowDefs.length * 58 + 56);
+  const chartHeight = Math.max(175, rowDefs.length * 64 + 56);
 
   const CustomTooltip = ({ active, payload }: any) => {
     if (!active || !payload || !payload.length) return null;
@@ -535,7 +380,7 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
 
         {!d.hasData ? (
           <div className="text-[#5A6F66] text-[11px]">
-            No banquet events recorded in this category for {d.monthFull}.
+            No banquet events recorded for {d.rowLabel} in {d.monthFull}.
           </div>
         ) : (
           <div className="space-y-1 font-mono tabular-nums">
@@ -591,16 +436,16 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
             <span>Profitability Matrix</span>
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold text-[#192A24] mt-0.5 font-['Plus_Jakarta_Sans']">
-            Profitability per Banquet Heat Map ({selectedYear})
+            Profitability per Hall Heat Map ({selectedYear})
           </h2>
           <p className="text-xs text-[#5A6F66] mt-0.5 flex flex-wrap items-center gap-1.5">
             <span>
               {activeMetric === 'gross_margin'
-                ? 'Gross banquet margin % across direct food, hall, and staffing costs'
-                : 'Net commercial margin % after direct banquet costs and Meta ad spend'}
+                ? 'Gross banquet margin % for Floor 1 Big Hall & Suite Room Hall'
+                : 'Net commercial margin % for Floor 1 Big Hall & Suite Room Hall after direct costs and Meta ad spend'}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{insights.totalActiveParties} active banquets analyzed</span>
+            <span className="font-mono tabular-nums">{insights.totalActiveParties} bookings analyzed</span>
           </p>
         </div>
 
@@ -627,43 +472,11 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
             ))}
           </div>
 
-          {/* Banquet Grouping Selector */}
-          <div className="flex items-center p-1 bg-[#F4F8F6] rounded-xl border border-[#D5E5DE] text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setGroupingMode('menu_tier');
-                setSelectedCell(null);
-              }}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                groupingMode === 'menu_tier'
-                  ? 'bg-[#192A24] text-white font-bold'
-                  : 'text-[#486356] hover:text-[#192A24]'
-              }`}
-            >
-              By Banquet Tier
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setGroupingMode('event_type');
-                setSelectedCell(null);
-              }}
-              className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                groupingMode === 'event_type'
-                  ? 'bg-[#192A24] text-white font-bold'
-                  : 'text-[#486356] hover:text-[#192A24]'
-              }`}
-            >
-              By Event Type
-            </button>
-          </div>
-
           {/* Margin Basis Selector */}
           <div className="flex items-center p-1 bg-[#F4F8F6] rounded-xl border border-[#D5E5DE] text-xs font-semibold">
             <button
               type="button"
-              onClick={() => setMetricOverride('gross_margin')}
+              onClick={() => setActiveMetric('gross_margin')}
               className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeMetric === 'gross_margin'
                   ? 'bg-[#236B50] text-white font-bold'
@@ -674,7 +487,7 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
             </button>
             <button
               type="button"
-              onClick={() => setMetricOverride('net_after_ads')}
+              onClick={() => setActiveMetric('net_after_ads')}
               className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeMetric === 'net_after_ads'
                   ? 'bg-[#236B50] text-white font-bold'
@@ -701,11 +514,11 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
           </div>
 
           <div className="py-2 sm:py-1 sm:px-5">
-            <div className="text-xs font-medium text-[#5A6F66]">Highest-Margin Banquet Type</div>
+            <div className="text-xs font-medium text-[#5A6F66]">Highest-Margin Hall</div>
             <div className="text-base font-extrabold text-[#192A24] mt-0.5 flex items-baseline justify-between gap-2">
-              <span className="truncate">{insights.topTypeLabel}</span>
+              <span className="truncate">{insights.topHallLabel}</span>
               <span className="font-mono tabular-nums text-[#236B50] shrink-0">
-                {insights.topTypeMarginPct.toFixed(1)}%
+                {insights.topHallMarginPct.toFixed(1)}%
               </span>
             </div>
           </div>
@@ -719,15 +532,15 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
         </div>
       )}
 
-      {/* Recharts Heat Map Grid */}
+      {/* Recharts Heat Map Grid (Floor 1 Big Hall & Suite Room Hall) */}
       {!insights.hasAnyData ? (
         <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-[#D5E5DE] bg-[#F8FAF9] space-y-2">
           <TrendingUp className="w-8 h-8 text-[#5A6F66] mx-auto" />
           <div className="text-sm font-bold text-[#192A24]">
-            No Banquet Profitability Data for {selectedYear}
+            No Banquet Bookings Recorded for {selectedYear}
           </div>
           <p className="text-xs text-[#5A6F66] max-w-md mx-auto">
-            Register confirmed banquet bookings or import historical monthly sales records to populate the calendar heat map.
+            Register banquet bookings for Floor 1 Big Hall or Suite Room Hall to populate the profitability heat map.
           </p>
         </div>
       ) : (
@@ -751,7 +564,7 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
                   <YAxis
                     type="number"
                     dataKey="rowIndex"
-                    name="Banquet Type"
+                    name="Hall Category"
                     domain={[-0.5, rowDefs.length - 0.5]}
                     ticks={rowDefs.map(r => r.rowIndex)}
                     reversed

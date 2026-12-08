@@ -1,4 +1,23 @@
-import { BookingEvent, RecipeMenuItem, RawIngredient } from '../types';
+import { BookingEvent, RecipeMenuItem, RawIngredient, TimeSlot } from '../types';
+
+export const HALL_FIXED_COST_PER_HOUR = 50;
+
+export function getDefaultHallHoursForTimeSlot(timeSlot?: TimeSlot): number {
+  if (timeSlot === 'morning') return 5;
+  if (timeSlot === 'full_day') return 15;
+  return 6; // evening (6:00 PM - 12:00 AM)
+}
+
+export function calculateHallFixedCost(
+  bookingHours?: number,
+  fallbackDirectCost?: number,
+  costPerHour: number = HALL_FIXED_COST_PER_HOUR
+): number {
+  if (bookingHours !== undefined && Number.isFinite(bookingHours) && bookingHours > 0) {
+    return parseFloat((bookingHours * costPerHour).toFixed(2));
+  }
+  return parseFloat((fallbackDirectCost || 0).toFixed(2));
+}
 
 export function formatCurrency(amount: number): string {
   const formatted = new Intl.NumberFormat('en-AE', {
@@ -60,11 +79,45 @@ export function getLiveTodayInfo(): {
   };
 }
 
+export function getDaysUntilEvent(eventDate: string, referenceDateStr?: string): number {
+  if (!eventDate || !/^\d{4}-\d{2}-\d{2}/.test(eventDate)) return Number.NaN;
+  const [ey, em, ed] = eventDate.substring(0, 10).split('-').map(Number);
+  const baseStr = referenceDateStr || getLiveTodayInfo().todayStr;
+  const [ry, rm, rd] = baseStr.substring(0, 10).split('-').map(Number);
+  const eventUtc = Date.UTC(ey, em - 1, ed);
+  const refUtc = Date.UTC(ry, rm - 1, rd);
+  return Math.round((eventUtc - refUtc) / (1000 * 60 * 60 * 24));
+}
+
+export function hasPartyDateArrived(
+  eventDate?: string,
+  todayStr: string = getLiveTodayInfo().todayStr
+): boolean {
+  if (!eventDate) return false;
+  return eventDate <= todayStr;
+}
+
+/**
+ * A party can NEVER be considered ended/completed if:
+ * 1) Its registered event date has not arrived yet (eventDate > todayStr), OR
+ * 2) F&B Supervisor has not explicitly confirmed that the party has ended (partyEnded === true).
+ */
+export function isPartyConfirmedEnded(
+  booking: Pick<BookingEvent, 'eventDate' | 'partyEnded' | 'status'>,
+  todayStr: string = getLiveTodayInfo().todayStr
+): boolean {
+  if (!booking || booking.status === 'cancelled') return false;
+  if (booking.eventDate && booking.eventDate > todayStr) return false;
+  return Boolean(booking.partyEnded);
+}
+
 export interface EventFinancialSummary {
   hallRevenue: number;
   hallCost: number;
   hallGrossProfit: number;
   hallMarginPercent: number;
+  bookingHours?: number;
+  hallCostPerHour: number;
 
   foodRevenue: number;
   foodCost: number;
@@ -110,7 +163,8 @@ export interface EventFinancialSummary {
 
 export function calculateEventFinancials(event: BookingEvent): EventFinancialSummary {
   const hallRev = event.hallRentalCharged || 0;
-  const hallCost = event.hallDirectCost || 0;
+  const hallRate = event.hallCostPerHour && event.hallCostPerHour > 0 ? event.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
+  const hallCost = calculateHallFixedCost(event.bookingHours, event.hallDirectCost, hallRate);
   const hallGrossProfit = hallRev - hallCost;
   const hallMarginPercent = hallRev > 0 ? (hallGrossProfit / hallRev) * 100 : 0;
 
@@ -191,6 +245,8 @@ export function calculateEventFinancials(event: BookingEvent): EventFinancialSum
     hallCost,
     hallGrossProfit,
     hallMarginPercent,
+    bookingHours: event.bookingHours,
+    hallCostPerHour: hallRate,
     foodRevenue: rawFoodRev,
     foodCost,
     foodGrossProfit,

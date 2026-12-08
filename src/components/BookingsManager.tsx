@@ -17,6 +17,7 @@ import {
   Sparkles,
   Tag,
   ShieldAlert,
+  ShieldCheck,
   Info,
   CreditCard,
   Bell,
@@ -50,7 +51,18 @@ import {
   PaymentRecord
 } from '../types';
 import { BANQUET_MENUS, getBanquetMenuById, getDefaultMenu } from '../data/banquetMenus';
-import { calculateEventFinancials, getBookingPaymentSummary, getFunctionProspectusFinancials, formatCurrency, formatPercent } from '../utils/costCalculations';
+import {
+  calculateEventFinancials,
+  getBookingPaymentSummary,
+  getFunctionProspectusFinancials,
+  formatCurrency,
+  formatPercent,
+  getLiveTodayInfo,
+  isPartyConfirmedEnded,
+  HALL_FIXED_COST_PER_HOUR,
+  getDefaultHallHoursForTimeSlot,
+  calculateHallFixedCost
+} from '../utils/costCalculations';
 import { AdvanceBookingConfirmationModal } from './AdvanceBookingConfirmationModal';
 import { PartyDatePaymentSettlementModal } from './PartyDatePaymentSettlementModal';
 import { PostingReportModal } from './PostingReportModal';
@@ -72,6 +84,8 @@ interface BookingsManagerProps {
   setBookingModalOpen: (open: boolean) => void;
   createBookingTrigger?: boolean;
   onConsumeCreateTrigger?: () => void;
+  editBookingTrigger?: BookingEvent | null;
+  onConsumeEditTrigger?: () => void;
 }
 
 export const BookingsManager: React.FC<BookingsManagerProps> = ({
@@ -91,12 +105,17 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   setBookingModalOpen,
   createBookingTrigger,
   onConsumeCreateTrigger,
+  editBookingTrigger,
+  onConsumeEditTrigger,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [branchFilter, setBranchFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const { todayStr, currentMonthStr } = getLiveTodayInfo();
   const [hallFilter, setHallFilter] = useState<'All' | 'First Floor Big Hall' | 'Suite Room Hall'>('All');
   const [hallFilterError, setHallFilterError] = useState<string | null>(null);
+  const [dateRangeFilter, setDateRangeFilter] = useState<'all' | 'upcoming' | 'past' | 'specific_month'>('all');
+  const [selectedFilterMonth, setSelectedFilterMonth] = useState<string>(currentMonthStr);
   const [formValidationErrors, setFormValidationErrors] = useState<string[]>([]);
 
   const handleHallFilterChange = (nextValue: string) => {
@@ -126,6 +145,39 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
       normalizedName === 'suite room hall' ||
       normalizedFloor === 'suite room hall'
     );
+  };
+
+  const matchesDateRangeFilter = (b: BookingEvent): boolean => {
+    if (dateRangeFilter === 'all') return true;
+    const eventDate = (b.eventDate || '').trim();
+    if (!eventDate) return false;
+    if (dateRangeFilter === 'upcoming') {
+      return eventDate >= todayStr;
+    }
+    if (dateRangeFilter === 'past') {
+      return eventDate < todayStr;
+    }
+    if (dateRangeFilter === 'specific_month') {
+      return !selectedFilterMonth || eventDate.startsWith(selectedFilterMonth);
+    }
+    return true;
+  };
+
+  const hasActiveListFilters =
+    searchTerm.trim() !== '' ||
+    hallFilter !== 'All' ||
+    dateRangeFilter !== 'all' ||
+    branchFilter !== 'all' ||
+    statusFilter !== 'all';
+
+  const resetListFilters = () => {
+    setSearchTerm('');
+    setHallFilter('All');
+    setHallFilterError(null);
+    setDateRangeFilter('all');
+    setSelectedFilterMonth(currentMonthStr);
+    setBranchFilter('all');
+    setStatusFilter('all');
   };
 
   // Primary Tabs: Scheduled Banquets, Date Availability & Booking Schedule, Completed & Costed, Cancelled Parties Log
@@ -187,6 +239,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const [formLeadSource, setFormLeadSource] = useState<string>('Instagram Ad Campaign');
   
   const [formHallId, setFormHallId] = useState(halls[0]?.id || '');
+  const [formHasFoodFromHotel, setFormHasFoodFromHotel] = useState<boolean>(true);
   const [formHallOffer, setFormHallOffer] = useState<HallOfferType>('free_with_food');
   const [formHallSection, setFormHallSection] = useState<HallSection>('Full Banquet Hall');
   
@@ -212,6 +265,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const [formBookingDate, setFormBookingDate] = useState(() => new Date().toISOString().substring(0, 10)); // Date registered
   const [formEventDate, setFormEventDate] = useState('');     // Party celebration date
   const [formTimeSlot, setFormTimeSlot] = useState<TimeSlot>('evening');
+  const [formBookingHours, setFormBookingHours] = useState<number>(getDefaultHallHoursForTimeSlot('evening'));
   const [formEventType, setFormEventType] = useState('');
   const [formGuestCount, setFormGuestCount] = useState<number>(30);
   
@@ -220,6 +274,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const [formSelectedFoodItems, setFormSelectedFoodItems] = useState<string[]>([]);
   const [customDishInput, setCustomDishInput] = useState<string>('');
   const [formFoodPriceCharged, setFormFoodPriceCharged] = useState<number>(BANQUET_MENUS[0].pricePerPerson);
+  const [formHallRentalPrice, setFormHallRentalPrice] = useState<number>(0);
   const [formDiscount, setFormDiscount] = useState<number>(0);
   const [formDeposit, setFormDeposit] = useState<number>(0);
   const [formDecorAVCharged, setFormDecorAVCharged] = useState<number>(0);
@@ -288,7 +343,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
     const finalPaid = existingPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
     const isFull = newTotalAmount > 0 ? finalPaid >= newTotalAmount - 0.01 : true;
-    const shouldEndParty = Boolean(markPartyEnded && isFull);
+    const canEndParty = !target.eventDate || target.eventDate <= todayStr;
+    const shouldEndParty = Boolean(markPartyEnded && isFull && canEndParty);
     const preFp = getFunctionProspectusFinancials(target);
 
     const updated: BookingEvent = {
@@ -304,10 +360,14 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
       balanceToPay: Math.max(0, parseFloat((newTotalAmount - finalPaid).toFixed(2))),
       finalPaymentConfirmed: isFull,
       finalSettledAt: isFull ? new Date().toISOString() : target.finalSettledAt,
-      status: shouldEndParty ? 'completed' : target.status,
-      partyEnded: shouldEndParty ? true : target.partyEnded,
-      partyEndedAt: shouldEndParty ? new Date().toISOString() : target.partyEndedAt,
-      partyEndedConfirmedBy: shouldEndParty ? currentUser.name : target.partyEndedConfirmedBy,
+      status: shouldEndParty
+        ? 'completed'
+        : target.status === 'completed' && !target.partyEnded
+        ? 'confirmed'
+        : target.status,
+      partyEnded: shouldEndParty ? true : canEndParty ? target.partyEnded : false,
+      partyEndedAt: shouldEndParty ? new Date().toISOString() : canEndParty ? target.partyEndedAt : undefined,
+      partyEndedConfirmedBy: shouldEndParty ? currentUser.name : canEndParty ? target.partyEndedConfirmedBy : undefined,
       costingStatus: (shouldEndParty && target.hasFoodFromHotel) 
         ? 'party_ended_pending_chef' 
         : target.costingStatus,
@@ -318,17 +378,49 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     onUpdateBooking(updated);
   };
 
+  // Handle Hall Only toggle filter (sets hasFoodFromHotel and syncs hall offer)
+  const handleToggleHallOnly = (hallOnly: boolean) => {
+    const nextHasFood = !hallOnly;
+    setFormHasFoodFromHotel(nextHasFood);
+    if (hallOnly) {
+      let targetOffer = formHallOffer;
+      if (formHallOffer === 'free_with_food') {
+        targetOffer = 'hall_only_full';
+        setFormHallOffer('hall_only_full');
+        setFormHallSection('Full Banquet Hall');
+      }
+      const defaultPrice = targetOffer === 'one_side_hall' ? 1000 : 1500;
+      setFormHallRentalPrice(prev => (prev > 0 ? prev : defaultPrice));
+      setFormFoodPriceCharged(0);
+    } else {
+      setFormHallOffer('free_with_food');
+      setFormHallSection('Full Banquet Hall');
+      setFormHallRentalPrice(0);
+      const currentMenu = getBanquetMenuById(formMenuId) || BANQUET_MENUS[0];
+      if (formFoodPriceCharged <= 0) {
+        setFormFoodPriceCharged(currentMenu.pricePerPerson);
+      }
+    }
+  };
+
   // Handle Hall Offer change
   const handleOfferChange = (offer: HallOfferType) => {
     setFormHallOffer(offer);
     if (offer === 'free_with_food') {
+      setFormHasFoodFromHotel(true);
       setFormHallSection('Full Banquet Hall');
-      setFormFoodPriceCharged(60);
+      setFormHallRentalPrice(0);
+      const currentMenu = getBanquetMenuById(formMenuId) || BANQUET_MENUS[0];
+      setFormFoodPriceCharged(prev => (prev > 0 ? prev : currentMenu.pricePerPerson));
     } else if (offer === 'one_side_hall') {
+      setFormHasFoodFromHotel(false);
       setFormHallSection('Left Side (One-Side Partition)');
+      setFormHallRentalPrice(1000);
       setFormFoodPriceCharged(0);
     } else {
+      setFormHasFoodFromHotel(false);
       setFormHallSection('Full Banquet Hall');
+      setFormHallRentalPrice(1500);
       setFormFoodPriceCharged(0);
     }
   };
@@ -350,8 +442,13 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         ? halls.find(h => h.id === 'hall_suite_room')
         : halls[0]);
     setFormHallId(matchedHall?.id || halls[0]?.id || '');
-    setFormHallOffer(b.hallOffer || 'free_with_food');
-    setFormHallSection(b.hallSection || 'Full Banquet Hall');
+    const resolvedHasFood = Boolean(b.hasFoodFromHotel);
+    setFormHasFoodFromHotel(resolvedHasFood);
+    const resolvedOffer: HallOfferType = !resolvedHasFood && (!b.hallOffer || b.hallOffer === 'free_with_food')
+      ? 'hall_only_full'
+      : (b.hallOffer || (resolvedHasFood ? 'free_with_food' : 'hall_only_full'));
+    setFormHallOffer(resolvedOffer);
+    setFormHallSection(b.hallSection || (resolvedOffer === 'one_side_hall' ? 'Left Side (One-Side Partition)' : 'Full Banquet Hall'));
 
     // Load exact Operational Setup & Function Prospectus fields logged on booking
     setFormEventTimeSpan(b.eventTimeSpan || '');
@@ -397,6 +494,12 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormBookingDate(b.bookingDate || (b.createdAt ? b.createdAt.substring(0, 10) : new Date().toISOString().substring(0, 10)));
     setFormEventDate(b.eventDate || '');
     setFormTimeSlot(b.timeSlot);
+    const inferredHours = b.bookingHours && b.bookingHours > 0
+      ? b.bookingHours
+      : (b.hallDirectCost && b.hallDirectCost > 0 && b.hallDirectCost % HALL_FIXED_COST_PER_HOUR === 0
+          ? b.hallDirectCost / HALL_FIXED_COST_PER_HOUR
+          : getDefaultHallHoursForTimeSlot(b.timeSlot));
+    setFormBookingHours(inferredHours);
     setFormEventType(b.eventType || '');
     setFormGuestCount(b.guestCount);
     setFormPackageId(b.packageId || packages[0]?.id || '');
@@ -412,6 +515,15 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
     const summary = getBookingPaymentSummary(b);
     setFormFoodPriceCharged(b.foodPricePerGuestCharged || 0);
+    setFormHallRentalPrice(
+      resolvedHasFood || resolvedOffer === 'free_with_food'
+        ? 0
+        : (b.hallRentalCharged > 0
+            ? b.hallRentalCharged
+            : resolvedOffer === 'one_side_hall'
+            ? 1000
+            : 1500)
+    );
     setFormDiscount(b.discountAmount || 0);
     setFormDeposit(summary.totalPaid);
     setFormDecorAVCharged(b.decorAndAVCharged || 0);
@@ -431,6 +543,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormClientCompany('');
     setFormLeadSource('Instagram Ad Campaign');
     setFormHallId(halls[0]?.id || '');
+    setFormHasFoodFromHotel(true);
     setFormHallOffer('free_with_food');
     setFormHallSection('Full Banquet Hall');
 
@@ -456,6 +569,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormBookingDate(new Date().toISOString().substring(0, 10));
     setFormEventDate('');
     setFormTimeSlot('evening');
+    setFormBookingHours(getDefaultHallHoursForTimeSlot('evening'));
     setFormEventType('');
     setFormGuestCount(30);
     setFormPackageId(packages[0]?.id || '');
@@ -466,7 +580,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormSelectedFoodItems([]);
     setCustomDishInput('');
     setFormFoodPriceCharged(defMenu.pricePerPerson);
-
+    setFormHallRentalPrice(0);
     setFormDiscount(0);
     setFormDeposit(0);
     setFormDecorAVCharged(0);
@@ -481,6 +595,13 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
       onConsumeCreateTrigger?.();
     }
   }, [createBookingTrigger]);
+
+  useEffect(() => {
+    if (editBookingTrigger) {
+      openEditModal(editBookingTrigger);
+      onConsumeEditTrigger?.();
+    }
+  }, [editBookingTrigger]);
 
   // Menu Selection & Food Item Handlers for Francis
   const handleMenuSelect = (menuId: string) => {
@@ -532,20 +653,16 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const selectedHall = halls.find(h => h.id === formHallId) || halls[0];
   const selectedPkg = packages.find(p => p.id === formPackageId) || packages[0];
   
-  // Calculate hall charge based on offer
-  let calculatedHallCharged = 0;
-  if (formHallOffer === 'free_with_food') {
-    calculatedHallCharged = 0; // FREE OFFER!
-  } else if (formHallOffer === 'one_side_hall') {
-    calculatedHallCharged = 1000; // 1,000 AED One-Side offer
-  } else {
-    calculatedHallCharged = 1500; // 1,500 AED Full Hall without food
-  }
+  // Calculate hall charge based on offer (editable Original Price for Hall Only bookings)
+  const calculatedHallCharged = formHallOffer === 'free_with_food'
+    ? 0 // FREE OFFER!
+    : Math.max(0, Number.isFinite(formHallRentalPrice) ? formHallRentalPrice : 0);
 
-  const isFoodIncluded = formHallOffer === 'free_with_food';
+  const isFoodIncluded = formHasFoodFromHotel && formHallOffer === 'free_with_food';
+  const safeBookingHours = Number.isFinite(formBookingHours) && formBookingHours > 0 ? parseFloat(formBookingHours.toFixed(2)) : 0;
   const foodRev = isFoodIncluded ? formFoodPriceCharged * formGuestCount : 0;
   const foodCost = isFoodIncluded ? (selectedPkg?.costPerGuest || 0) * formGuestCount : 0;
-  const hallDirectCost = selectedHall?.cleaningFee || 0;
+  const hallDirectCost = calculateHallFixedCost(safeBookingHours, 0, HALL_FIXED_COST_PER_HOUR);
   const staffCost = isFoodIncluded ? 180 : 100;
   const effectiveDecorCharged = formDecorations === 'Yes' ? formDecorationsPrice : 0;
   const decorCost = effectiveDecorCharged * 0.25;
@@ -569,8 +686,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const minimumAllowedFloor = Math.max(1500, formGuestCount * 50);
   const isFloorDiscountValid = !isFoodIncluded || subtotalRev >= minimumAllowedFloor;
 
-  const handleSubmitForm = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitBookingForm = (e?: React.FormEvent, previewProspectus = false) => {
+    e?.preventDefault();
     const errors: string[] = [];
 
     // 1. Role Permission Check: GM and Chef cannot create or edit
@@ -609,6 +726,9 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     if (!formEventDate || !/^\d{4}-\d{2}-\d{2}$/.test(formEventDate)) {
       errors.push('Please select a valid Party / Celebration Date.');
     }
+    if (!Number.isFinite(formBookingHours) || formBookingHours <= 0 || formBookingHours > 24) {
+      errors.push('Please enter how many hours the hall is booked (between 0.5 and 24 hours).');
+    }
     if (!formEventType.trim()) {
       errors.push('Please enter the Function Type (e.g., Birthday Party, Wedding Reception).');
     }
@@ -628,6 +748,9 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     // 6. Financial & Advance Deposit Validations
     if (isFoodIncluded && (!Number.isFinite(formFoodPriceCharged) || formFoodPriceCharged <= 0)) {
       errors.push('Please enter a valid positive Food Price Per Guest for "Free Hall with Food" bookings.');
+    }
+    if (!isFoodIncluded && (!Number.isFinite(formHallRentalPrice) || formHallRentalPrice < 0)) {
+      errors.push('Original Hall Price cannot be negative.');
     }
     if (formDiscount < 0) {
       errors.push('Discount amount cannot be negative.');
@@ -790,6 +913,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         bookingDate: formBookingDate,
         eventDate: formEventDate,
         timeSlot: formTimeSlot,
+        bookingHours: safeBookingHours,
         eventType: formEventType.trim(),
         guestCount: formGuestCount,
         hasFoodFromHotel: isFoodIncluded,
@@ -800,7 +924,16 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         selectedFoodItems: isFoodIncluded ? formSelectedFoodItems : [],
         prospectusMenu: isFoodIncluded ? generatedProspectusMenu : undefined,
         foodPricePerGuestCharged: isFoodIncluded ? formFoodPriceCharged : 0,
+        costingStatus: isFoodIncluded ? editingBooking.costingStatus : 'not_started',
+        chefUsageLogged: isFoodIncluded ? editingBooking.chefUsageLogged : false,
+        chefApproved: isFoodIncluded ? editingBooking.chefApproved : false,
+        arunApproved: isFoodIncluded ? editingBooking.arunApproved : false,
+        postingReportGenerated: isFoodIncluded ? editingBooking.postingReportGenerated : false,
+        chefPartyEntries: isFoodIncluded ? editingBooking.chefPartyEntries : [],
+        foodCostActualTotal: isFoodIncluded ? editingBooking.foodCostActualTotal : undefined,
         hallRentalCharged: calculatedHallCharged,
+        hallCostPerHour: HALL_FIXED_COST_PER_HOUR,
+        hallDirectCost: hallDirectCost,
         discountAmount: formDiscount,
         depositPaid: depositEntered,
         payments: syncedPayments,
@@ -816,11 +949,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         taxPercent: 0,
         municipalityFeePercent: 0,
         serviceChargePercent: 0,
-        chefNotes: formChefNotes.trim() ? formChefNotes.trim() : undefined,
+        chefNotes: isFoodIncluded && formChefNotes.trim() ? formChefNotes.trim() : undefined,
         specialRequests: formSpecialRequests.trim() ? formSpecialRequests.trim() : undefined,
         // Francis Operational & Function Prospectus Setup (exact logged values only)
         eventTimeSpan: formEventTimeSpan.trim() || undefined,
-        foodPickupTime: formFoodPickupTime.trim() || undefined,
+        foodPickupTime: isFoodIncluded ? (formFoodPickupTime.trim() || undefined) : undefined,
         venueFloor: formVenueFloor.trim() || undefined,
         soundSystem: formSoundSystem || undefined,
         projector: formProjector || undefined,
@@ -829,13 +962,17 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         tableClothColor: formTableClothColor.trim() || undefined,
         seatingStyle: formSeatingStyle.trim() || undefined,
         stagePosition: formStagePosition || undefined,
-        buffetPosition: formBuffetPosition || undefined,
+        buffetPosition: isFoodIncluded ? (formBuffetPosition || undefined) : undefined,
         adultsCount: parsedAdults,
         kidsCount: parsedKids,
         advancePaymentMode: depositEntered > 0 ? formAdvancePaymentMode : undefined,
         paymentTermsNotice: formPaymentTermsNotice.trim() || undefined,
       };
       onUpdateBooking(updated);
+      setBookingModalOpen(false);
+      if (previewProspectus) {
+        onOpenA4Sheet(updated, 3);
+      }
     } else {
       const newBookingId = `book_${Date.now()}`;
       const newBookingNum = `CPH-BEO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -870,6 +1007,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         bookingDate: formBookingDate,
         eventDate: formEventDate,
         timeSlot: formTimeSlot,
+        bookingHours: safeBookingHours,
         eventType: formEventType.trim(),
         guestCount: formGuestCount,
         status: 'confirmed',
@@ -885,6 +1023,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         foodPricePerGuestCharged: isFoodIncluded ? formFoodPriceCharged : 0,
         discountAmount: formDiscount,
         hallRentalCharged: calculatedHallCharged,
+        hallCostPerHour: HALL_FIXED_COST_PER_HOUR,
         hallDirectCost: hallDirectCost,
         foodCostPerGuestTheoretical: isFoodIncluded ? (selectedPkg?.costPerGuest || 0) : 0,
         beveragePriceCharged: 0,
@@ -904,14 +1043,15 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         fpPrePartyTotalBill: totalBillPayable,
         fpPrePartyAdvancePaid: depositEntered,
         fpPrePartyAdvanceMode: depositEntered > 0 ? formAdvancePaymentMode : undefined,
-        chefNotes: formChefNotes.trim() ? formChefNotes.trim() : undefined,
+        chefNotes: isFoodIncluded && formChefNotes.trim() ? formChefNotes.trim() : undefined,
         chefUsageLogged: false,
+        costingStatus: 'not_started',
         specialRequests: formSpecialRequests.trim() ? formSpecialRequests.trim() : undefined,
         fnbRepresentative: currentUser.name,
         createdAt: new Date().toISOString(),
         // Francis Operational & Function Prospectus Setup (exact logged values only)
         eventTimeSpan: formEventTimeSpan.trim() || undefined,
-        foodPickupTime: formFoodPickupTime.trim() || undefined,
+        foodPickupTime: isFoodIncluded ? (formFoodPickupTime.trim() || undefined) : undefined,
         venueFloor: formVenueFloor.trim() || undefined,
         soundSystem: formSoundSystem || undefined,
         projector: formProjector || undefined,
@@ -920,17 +1060,23 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         tableClothColor: formTableClothColor.trim() || undefined,
         seatingStyle: formSeatingStyle.trim() || undefined,
         stagePosition: formStagePosition || undefined,
-        buffetPosition: formBuffetPosition || undefined,
+        buffetPosition: isFoodIncluded ? (formBuffetPosition || undefined) : undefined,
         adultsCount: parsedAdults,
         kidsCount: parsedKids,
         advancePaymentMode: depositEntered > 0 ? formAdvancePaymentMode : undefined,
         paymentTermsNotice: formPaymentTermsNotice.trim() || undefined,
       };
       onSaveBooking(newEvent);
+      setBookingModalOpen(false);
+      setMainTab('scheduled');
+      resetListFilters();
+      if (previewProspectus) {
+        onOpenA4Sheet(newEvent, 3);
+      }
     }
-
-    setBookingModalOpen(false);
   };
+
+  const handleSubmitForm = (e: React.FormEvent) => submitBookingForm(e, false);
 
   const confirmDelete = (id: string) => {
     onDeleteBooking(id);
@@ -940,6 +1086,14 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   // Cancellation confirmation handler (records cancellation reason, logs into cancelled parties, frees date)
   const handleConfirmCancellation = () => {
     if (!cancelModalBooking) return;
+    if (
+      cancelModalBooking.status === 'completed' ||
+      Boolean(cancelModalBooking.partyEnded) ||
+      isPartyConfirmedEnded(cancelModalBooking, todayStr)
+    ) {
+      setCancelModalBooking(null);
+      return;
+    }
     if (cancelReason === 'Other Reason' && !cancelNotes.trim()) {
       alert('A mandatory cancellation explanation note is required when selecting Other Reason.');
       return;
@@ -1085,6 +1239,33 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     onUpdateBooking(updated);
   };
 
+  const handleReopenToScheduled = (booking: BookingEvent) => {
+    const updated: BookingEvent = {
+      ...booking,
+      status: 'confirmed',
+      partyEnded: false,
+      partyEndedAt: undefined,
+      partyEndedConfirmedBy: undefined,
+      costingStatus: 'not_started',
+    };
+    onUpdateBooking(updated);
+    setMainTab('scheduled');
+  };
+
+  // Unified mutually-exclusive classification:
+  // A party NEVER enters Completed & Costed unless its event date has arrived AND F&B confirmed partyEnded.
+  const isCostedOrCompletedBooking = (b: BookingEvent): boolean =>
+    isPartyConfirmedEnded(b, todayStr);
+
+  const isScheduledBooking = (b: BookingEvent): boolean =>
+    b.status !== 'cancelled' && !isCostedOrCompletedBooking(b);
+
+  const canCancelBooking = (b: BookingEvent): boolean =>
+    b.status !== 'cancelled' &&
+    b.status !== 'completed' &&
+    !b.partyEnded &&
+    !isPartyConfirmedEnded(b, todayStr);
+
   // Workflow notifications
   const francisAddedParties = bookings.filter(b => 
     b.hasFoodFromHotel && 
@@ -1094,41 +1275,44 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   );
 
   // Tab Dataset Counts (restricted by active Hall filter)
-  const scheduledPartiesCount = bookings.filter(b => b.status !== 'cancelled' && !b.partyEnded && b.status !== 'completed' && matchesHallFilter(b)).length;
-  const costedPartiesCount = bookings.filter(b => (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated || (b.status === 'completed' && b.partyEnded)) && matchesHallFilter(b)).length;
+  const scheduledPartiesCount = bookings.filter(b => isScheduledBooking(b) && matchesHallFilter(b)).length;
+  const costedPartiesCount = bookings.filter(b => isCostedOrCompletedBooking(b) && matchesHallFilter(b)).length;
   const cancelledPartiesCount = bookings.filter(b => b.status === 'cancelled' && matchesHallFilter(b)).length;
 
   // Active dataset according to mainTab
   let tabBookings = bookings;
   if (mainTab === 'scheduled') {
-    tabBookings = bookings.filter(b => b.status !== 'cancelled' && !b.partyEnded && b.status !== 'completed');
+    tabBookings = bookings.filter(isScheduledBooking);
   } else if (mainTab === 'costed') {
-    tabBookings = bookings.filter(b => b.costingStatus === 'costed_by_arun' || b.postingReportGenerated || (b.status === 'completed' && b.partyEnded));
+    tabBookings = bookings.filter(isCostedOrCompletedBooking);
   } else if (mainTab === 'cancelled') {
     tabBookings = bookings.filter(b => b.status === 'cancelled');
   } else if (mainTab === 'availability') {
     tabBookings = bookings.filter(b => b.status !== 'cancelled');
   }
 
-  // Apply search, hall, branch, and status filters
+  // Apply search, hall, date-range, branch, and status filters
   const filteredBookingsRaw = tabBookings.filter(b => {
-    const matchesSearch = 
-      b.clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.bookingNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.hallName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      b.eventType.toLowerCase().includes(searchTerm.toLowerCase());
+    const q = searchTerm.toLowerCase();
+    const matchesSearch =
+      !q ||
+      (b.clientName || '').toLowerCase().includes(q) ||
+      (b.bookingNumber || '').toLowerCase().includes(q) ||
+      (b.hallName || '').toLowerCase().includes(q) ||
+      (b.eventType || '').toLowerCase().includes(q);
     
     const matchesHall = matchesHallFilter(b);
+    const matchesDateRange = matchesDateRangeFilter(b);
     const matchesBranch = branchFilter === 'all' || b.branch === branchFilter;
     const matchesStatus = statusFilter === 'all' || b.status === statusFilter;
 
-    return matchesSearch && matchesHall && matchesBranch && matchesStatus;
+    return matchesSearch && matchesHall && matchesDateRange && matchesBranch && matchesStatus;
   });
 
   // Popular Global Sorting: Default is "Event Date: Ending Soonest First" ("the parties who ends first should come first")
   const filteredBookings = [...filteredBookingsRaw].sort((a, b) => {
     if (sortBy === 'event_date_soonest') {
-      return a.eventDate.localeCompare(b.eventDate); // Earliest celebration date first ("parties who ends first should come first")
+      return (a.eventDate || '').localeCompare(b.eventDate || ''); // Earliest celebration date first ("parties who ends first should come first")
     }
     if (sortBy === 'event_date_latest') {
       return b.eventDate.localeCompare(a.eventDate); // Furthest celebration date first
@@ -1436,11 +1620,22 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
               </button>
             </div>
 
-            <div className="text-xs text-[#5A6F66]">
+            <div className="text-xs text-[#5A6F66] flex items-center gap-2.5">
               {mainTab === 'availability' ? (
                 <span>Interactive Booking Calendar & Party Date Verification</span>
               ) : (
-                <span>Showing <strong className="text-[#192A24]">{filteredBookings.length}</strong> banquet {filteredBookings.length === 1 ? 'event' : 'events'}</span>
+                <>
+                  <span>Showing <strong className="text-[#192A24]">{filteredBookings.length}</strong> banquet {filteredBookings.length === 1 ? 'event' : 'events'}</span>
+                  {hasActiveListFilters && (
+                    <button
+                      type="button"
+                      onClick={resetListFilters}
+                      className="text-[11px] font-bold text-[#236B50] hover:text-[#194D3A] underline underline-offset-2 cursor-pointer"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -1448,9 +1643,10 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
         {/* Global Popular Filter & Sort Toolbar */}
         {mainTab !== 'availability' && (
-          <div className="mt-4 space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div className="relative">
+          <div className="mt-4 space-y-3">
+            {/* Primary Row: Search + Hall Dropdown + Date-Range Quick Toggle */}
+            <div className="flex flex-col xl:flex-row xl:items-center gap-3">
+              <div className="relative flex-1 min-w-[220px]">
                 <Search className="w-4 h-4 text-[#5A6F66] absolute left-3.5 top-3" />
                 <input
                   type="text"
@@ -1461,21 +1657,73 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 />
               </div>
 
-              <div>
-                <select
-                  aria-label="Filter bookings by hall"
-                  value={hallFilter}
-                  onChange={(e) => handleHallFilterChange(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50] cursor-pointer"
-                >
-                  <option value="All">Hall: All</option>
-                  <option value="First Floor Big Hall">First Floor Big Hall</option>
-                  <option value="Suite Room Hall">Suite Room Hall</option>
-                </select>
-              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="w-full sm:w-52">
+                  <select
+                    aria-label="Filter bookings by hall"
+                    value={hallFilter}
+                    onChange={(e) => handleHallFilterChange(e.target.value)}
+                    className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50] focus:ring-1 focus:ring-[#236B50] cursor-pointer"
+                  >
+                    <option value="All">Hall: All</option>
+                    <option value="First Floor Big Hall">First Floor Big Hall</option>
+                    <option value="Suite Room Hall">Suite Room Hall</option>
+                  </select>
+                </div>
 
+                {/* Date-Range Toggle alongside Hall Dropdown */}
+                <div
+                  role="group"
+                  aria-label="Filter bookings by date range"
+                  className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#F2F7F5] border border-[#D5E5DE] rounded-2xl"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All Dates' },
+                      { id: 'upcoming', label: 'Upcoming' },
+                      { id: 'past', label: 'Past' },
+                      { id: 'specific_month', label: 'Specific Month' },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setDateRangeFilter(option.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        dateRangeFilter === option.id
+                          ? 'bg-[#236B50] text-white shadow-xs'
+                          : 'text-[#486356] hover:bg-white'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+
+                {dateRangeFilter === 'specific_month' && (
+                  <div className="flex items-center space-x-1.5 bg-[#F6FAF8] border border-[#236B50]/40 rounded-2xl px-3 py-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
+                    <input
+                      type="month"
+                      aria-label="Select specific month to filter bookings"
+                      value={selectedFilterMonth}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setSelectedFilterMonth(e.target.value);
+                        }
+                      }}
+                      className="bg-transparent text-xs font-bold text-[#192A24] focus:outline-none cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Secondary Row: Branch, Status, Sort */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <select
+                  aria-label="Filter bookings by branch"
                   value={branchFilter}
                   onChange={(e) => setBranchFilter(e.target.value)}
                   className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
@@ -1488,6 +1736,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
               <div>
                 <select
+                  aria-label="Filter bookings by status"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
                   className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-medium focus:outline-none focus:border-[#236B50]"
@@ -1503,6 +1752,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
               <div>
                 <select
+                  aria-label="Sort bookings"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value)}
                   className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-2xl px-3.5 py-2.5 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
@@ -1553,8 +1803,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           matchesHallFilter(b)
         );
 
-        const allScheduledBanquets = bookings.filter(b => b.status !== 'cancelled' && !b.partyEnded && b.status !== 'completed' && matchesHallFilter(b))
-          .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+        const allScheduledBanquets = bookings.filter(b => isScheduledBooking(b) && matchesHallFilter(b))
+          .sort((a, b) => (a.eventDate || '').localeCompare(b.eventDate || ''));
 
         const monthName = new Date(year, monthIndex, 1).toLocaleString('default', { month: 'long', year: 'numeric' });
 
@@ -1831,17 +2081,19 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                         <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
                           Scheduled
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCancelModalBooking(party);
-                          }}
-                          className="px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
-                          title="Cancel this banquet with a reason"
-                        >
-                          Cancel Party
-                        </button>
+                        {canCancelBooking(party) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCancelModalBooking(party);
+                            }}
+                            className="px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                            title="Cancel this banquet with a reason"
+                          >
+                            Cancel Party
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1927,8 +2179,19 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           </div>
 
           {filteredBookings.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#5A6F66]">
-              No cancelled parties found in the audit log.
+            <div className="py-12 text-center text-xs text-[#5A6F66] space-y-3">
+              <div>
+                No cancelled parties found{hasActiveListFilters ? ' matching your active filters' : ' in the audit log'}.
+              </div>
+              {hasActiveListFilters && (
+                <button
+                  type="button"
+                  onClick={resetListFilters}
+                  className="px-4 py-2 rounded-xl bg-[#E8F5EE] hover:bg-[#D5EFE3] text-[#236B50] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -2009,18 +2272,50 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         <div className="space-y-4">
           {filteredBookings.length === 0 ? (
             <div className="bg-white border border-[#E2ECE7] rounded-3xl p-12 text-center text-[#5A6F66] space-y-3">
-              <div>
-                No banquet bookings found{hallFilter !== 'All' ? ` for ${hallFilter}` : ''} matching your filters.
+              <div className="font-semibold text-[#192A24]">
+                {hasActiveListFilters
+                  ? `No banquet bookings found${hallFilter !== 'All' ? ` for ${hallFilter}` : ''}${dateRangeFilter === 'upcoming' ? ' (Upcoming)' : dateRangeFilter === 'past' ? ' (Past)' : dateRangeFilter === 'specific_month' ? ` (${selectedFilterMonth})` : ''} matching your filters.`
+                  : mainTab === 'scheduled'
+                  ? 'No active scheduled banquets found.'
+                  : 'No completed or costed banquet bookings yet.'}
               </div>
-              {hallFilter !== 'All' && (
-                <button
-                  type="button"
-                  onClick={() => handleHallFilterChange('All')}
-                  className="px-4 py-2 rounded-xl bg-[#E8F5EE] hover:bg-[#D5EFE3] text-[#236B50] text-xs font-bold cursor-pointer transition-colors"
-                >
-                  Show All Halls
-                </button>
+              {!hasActiveListFilters && mainTab === 'scheduled' && (
+                <p className="text-xs text-[#5A6F66] max-w-md mx-auto">
+                  {costedPartiesCount > 0
+                    ? `${costedPartiesCount} recorded ${costedPartiesCount === 1 ? 'banquet has' : 'banquets have'} already been marked ended/costed and moved to Completed & Costed. Any newly booked or upcoming party appears here automatically.`
+                    : 'All banquet dates are currently open. Register a new banquet party to schedule an event.'}
+                </p>
               )}
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                {hasActiveListFilters && (
+                  <button
+                    type="button"
+                    onClick={resetListFilters}
+                    className="px-4 py-2 rounded-xl bg-[#E8F5EE] hover:bg-[#D5EFE3] text-[#236B50] text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    Reset Filters
+                  </button>
+                )}
+                {!hasActiveListFilters && mainTab === 'scheduled' && currentUser.permissions.canManageBookings && (
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-bold cursor-pointer transition-colors shadow-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Register Banquet Party</span>
+                  </button>
+                )}
+                {!hasActiveListFilters && mainTab === 'scheduled' && costedPartiesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMainTab('costed')}
+                    className="px-4 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    View Completed &amp; Costed ({costedPartiesCount})
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
           filteredBookings.map((event) => {
@@ -2149,9 +2444,9 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wide text-[#5A6F66]">Booked On</div>
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-[#5A6F66]">Hall Hours / Booked On</div>
                         <div className="font-semibold text-[#192A24] font-mono tabular-nums mt-0.5">
-                          {event.bookingDate}
+                          {event.bookingHours ? `${event.bookingHours} hrs · ` : ''}{event.bookingDate}
                         </div>
                       </div>
                     </div>
@@ -2263,22 +2558,30 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                         </div>
 
                         <div className="text-xs pt-2 border-t border-[#E2ECE7]">
-                          <span className="text-[#5A6F66] text-[11px] block mb-1">Costing Voucher</span>
-                          <span className={`inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
-                            event.costingStatus === 'costed_by_arun'
-                              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                              : event.costingStatus === 'forwarded_to_accounts'
-                              ? 'bg-blue-50 text-blue-900 border-blue-200'
-                              : 'bg-amber-50 text-amber-900 border-amber-200'
-                          }`}>
-                            <span>
-                              {event.costingStatus === 'costed_by_arun'
-                                ? '✓ Final Costed by Accounts'
-                                : event.costingStatus === 'forwarded_to_accounts'
-                                ? '⏳ Forwarded to Accounts'
-                                : '⚠ Pending Chef Kitchen Items'}
-                            </span>
+                          <span className="text-[#5A6F66] text-[11px] block mb-1">
+                            {event.hasFoodFromHotel ? 'Costing Voucher' : 'Handling & Costing'}
                           </span>
+                          {event.hasFoodFromHotel ? (
+                            <span className={`inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                              event.costingStatus === 'costed_by_arun'
+                                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                                : event.costingStatus === 'forwarded_to_accounts'
+                                ? 'bg-blue-50 text-blue-900 border-blue-200'
+                                : 'bg-amber-50 text-amber-900 border-amber-200'
+                            }`}>
+                              <span>
+                                {event.costingStatus === 'costed_by_arun'
+                                  ? '✓ Final Costed by Accounts'
+                                  : event.costingStatus === 'forwarded_to_accounts'
+                                  ? '⏳ Forwarded to Accounts'
+                                  : '⚠ Pending Chef Kitchen Items'}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 text-[#17523C] border-emerald-200">
+                              <span>✓ F&amp;B Supervisor Only (No Costing)</span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -2298,6 +2601,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                             <div className="font-bold text-[#5A6F66] text-sm font-mono mt-0.5">
                               {formatCurrency(fin.totalDirectCosts)}
                             </div>
+                            {fin.bookingHours && fin.bookingHours > 0 ? (
+                              <div className="text-[10px] text-[#5A6F66] font-mono mt-0.5">
+                                Hall Fixed: {fin.bookingHours}h × {fin.hallCostPerHour} AED ({formatCurrency(fin.hallCost)})
+                              </div>
+                            ) : null}
                           </div>
                           <div>
                             <div className="text-[#5A6F66] text-[11px]">Gross Profit</div>
@@ -2333,7 +2641,13 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                         </button>
                       )}
 
-                      {(event.costingStatus === 'costed_by_arun' || event.postingReportGenerated) && (
+                      {!event.hasFoodFromHotel && (
+                        <span className="text-xs text-[#236B50] font-semibold py-1.5 px-3 bg-[#E8F5EE] rounded-xl border border-[#C5E5D5]">
+                          Hall Only · F&amp;B Supervisor Only (No Costing)
+                        </span>
+                      )}
+
+                      {event.hasFoodFromHotel && (event.costingStatus === 'costed_by_arun' || event.postingReportGenerated) && (
                         <button
                           type="button"
                           onClick={() => setSelectedPostingReportBooking(event)}
@@ -2380,12 +2694,12 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                           </span>
                         </button>
                       ) : (
-                        <span className="text-xs text-[#5A6F66] italic py-1.5 px-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                          No Hotel Food
+                        <span className="text-xs text-[#236B50] font-semibold py-1.5 px-3 bg-[#E8F5EE] rounded-xl border border-[#C5E5D5]">
+                          Hall Only · F&amp;B Supervisor Only (No Costing)
                         </span>
                       )}
 
-                      {(event.costingStatus === 'costed_by_arun' || event.postingReportGenerated) && (
+                      {event.hasFoodFromHotel && (event.costingStatus === 'costed_by_arun' || event.postingReportGenerated) && (
                         <button
                           type="button"
                           onClick={() => setSelectedPostingReportBooking(event)}
@@ -2467,7 +2781,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                           <span>Advance Voucher</span>
                         </button>
 
-                        {(currentUser.permissions.canViewProfits || currentUser.permissions.canViewCosting) &&
+                        {event.hasFoodFromHotel &&
+                          (currentUser.permissions.canViewProfits || currentUser.permissions.canViewCosting) &&
                           (event.costingStatus === 'costed_by_arun' || event.postingReportGenerated) && (
                           <button
                             type="button"
@@ -2554,8 +2869,17 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                           </div>
                         )}
 
-                        {!event.partyEnded ? (
-                          paymentSummary.isBalanceSettled ? (
+                        {!event.partyEnded || (event.eventDate && event.eventDate > todayStr) ? (
+                          event.eventDate && event.eventDate > todayStr ? (
+                            <span
+                              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-bold whitespace-nowrap"
+                              title={`Registered party date (${event.eventDate}) has not arrived yet. F&B confirms completion once the event concludes.`}
+                            >
+                              <Clock className="w-3.5 h-3.5 text-blue-600" />
+                              <span>Awaiting Event ({event.eventDate})</span>
+                            </span>
+                          ) : (currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') &&
+                            paymentSummary.isBalanceSettled ? (
                             <button
                               type="button"
                               onClick={() => {
@@ -2571,12 +2895,16 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                                   partyEndedConfirmedBy: currentUser.name,
                                   costingStatus: event.hasFoodFromHotel
                                     ? 'party_ended_pending_chef'
-                                    : (event.costingStatus === 'not_started' ? 'party_ended_pending_chef' : event.costingStatus),
+                                    : 'not_started',
                                 };
                                 onUpdateBooking(updated);
                               }}
                               className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 active:scale-98 text-white text-xs font-extrabold shadow-xs transition-all cursor-pointer whitespace-nowrap"
-                              title="F&B Supervisor confirms party has concluded in full — immediately notifies Executive Chef on their dashboard to log ingredients used"
+                              title={
+                                event.hasFoodFromHotel
+                                  ? 'F&B Supervisor confirms party has concluded in full — immediately notifies Executive Chef on their dashboard to log ingredients used'
+                                  : 'F&B Supervisor confirms Hall-Only party has concluded — handled solely by F&B Supervisor (no food costing required)'
+                              }
                             >
                               <CheckCircle2 className="w-3.5 h-3.5 text-orange-200" />
                               <span>Confirm Party Ended</span>
@@ -2590,6 +2918,22 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Party Ended ({partyEndedLabel})</span>
                           </span>
+                        )}
+
+                        {event.partyEnded &&
+                          currentUser.permissions.canManageBookings &&
+                          !event.lockDetails?.isLocked &&
+                          event.costingStatus !== 'costed_by_arun' &&
+                          !event.postingReportGenerated && (
+                            <button
+                              type="button"
+                              onClick={() => handleReopenToScheduled(event)}
+                              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                              title="Return this event to Scheduled Banquets"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Move to Scheduled</span>
+                            </button>
                         )}
 
                         {currentUser.role === 'general_manager' && (
@@ -2610,7 +2954,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                           </button>
                         )}
 
-                        {event.status !== 'cancelled' && (
+                        {canCancelBooking(event) && (
                           <button
                             type="button"
                             onClick={() => setCancelModalBooking(event)}
@@ -2692,8 +3036,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   <span className="text-sm font-extrabold text-[#236B50] font-mono mt-0.5 block">{party.eventDate}</span>
                 </div>
                 <div className="p-3 rounded-2xl bg-[#F6FAF8] border border-[#D5E5DE]">
-                  <span className="text-[10px] font-bold text-[#5A6F66] uppercase block">Time Slot</span>
-                  <span className="text-xs font-extrabold text-[#192A24] capitalize mt-0.5 block">{party.eventTimeSpan || party.timeSlot}</span>
+                  <span className="text-[10px] font-bold text-[#5A6F66] uppercase block">Time Slot &amp; Hours</span>
+                  <span className="text-xs font-extrabold text-[#192A24] capitalize mt-0.5 block">
+                    {party.eventTimeSpan || party.timeSlot}
+                    {party.bookingHours ? ` (${party.bookingHours} hrs)` : ''}
+                  </span>
                 </div>
                 <div className="p-3 rounded-2xl bg-[#F6FAF8] border border-[#D5E5DE]">
                   <span className="text-[10px] font-bold text-[#5A6F66] uppercase block">Guests</span>
@@ -2789,7 +3136,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      onOpenA4Sheet(party);
+                      onOpenA4Sheet(party, 3);
                       setSelectedPartyForDetails(null);
                     }}
                     className="px-4 py-2 rounded-full bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-black shadow-md transition-all cursor-pointer flex items-center space-x-1.5"
@@ -2797,6 +3144,23 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     <FileText className="w-4 h-4" />
                     <span>View FP / BEO Sheet (PDF)</span>
                   </button>
+
+                  {currentUser.permissions.canManageBookings &&
+                    !party.partyEnded &&
+                    !party.lockDetails?.isLocked &&
+                    party.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPartyForDetails(null);
+                        openEditModal(party);
+                      }}
+                      className="px-4 py-2 rounded-full bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] text-xs font-extrabold transition-colors cursor-pointer flex items-center space-x-1.5 border border-[#C5E5D5]"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                      <span>Edit Booking</span>
+                    </button>
+                  )}
 
                   {outstanding > 0 && !party.finalPaymentConfirmed && (
                     <button
@@ -2813,7 +3177,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
 
                 <div className="flex items-center space-x-2">
-                  {party.status !== 'cancelled' && (
+                  {canCancelBooking(party) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2842,7 +3206,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
           CANCELLATION REASON MODAL
           "and if the party canceled it should give a reason for cancelation and logged into canceled party"
           ========================================================================= */}
-      {cancelModalBooking && (
+      {cancelModalBooking && canCancelBooking(cancelModalBooking) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-rose-200 space-y-4">
             <div className="flex items-start justify-between pb-3 border-b border-rose-100">
@@ -3338,7 +3702,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   {editingBooking ? 'Edit Banquet Booking & Costing' : 'Register Banquet Party & Costing Agreement'}
                 </h3>
                 <p className="text-xs text-[#5A6F66]">
-                  Select branch (CPH1 / CPH2), hall offer (Free with Food, 1,500 Full, 1,000 One-Side), and chef notes
+                  Editable anytime before the party ends or before generating the Function Prospectus paper.
                 </p>
               </div>
               <button
@@ -3407,6 +3771,70 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
               </div>
 
+              {/* Service Mode Toggle Filter: With Hotel Food vs Hall Only */}
+              <div className="p-4 rounded-2xl border border-[#D5E5DE] bg-[#FAFDFB] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center space-x-2">
+                      <UtensilsCrossed className="w-4 h-4 text-[#236B50]" />
+                      <span className="text-xs font-extrabold text-[#192A24] uppercase tracking-wider">
+                        Catering &amp; Service Mode *
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5A6F66] mt-0.5">
+                      Toggle <strong>Hall Only</strong> if the guest is renting the hall without hotel food.
+                    </p>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Booking service mode toggle"
+                    className="inline-flex items-center p-1 rounded-xl bg-white border border-[#D5E5DE] shadow-2xs self-start sm:self-auto"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={formHasFoodFromHotel}
+                      onClick={() => handleToggleHallOnly(false)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center space-x-1.5 ${
+                        formHasFoodFromHotel
+                          ? 'bg-[#236B50] text-white shadow-xs'
+                          : 'text-[#3D5A4E] hover:bg-[#F2F7F5]'
+                      }`}
+                    >
+                      <ChefHat className="w-3.5 h-3.5" />
+                      <span>With Hotel Food</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!formHasFoodFromHotel}
+                      onClick={() => handleToggleHallOnly(true)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer flex items-center space-x-1.5 ${
+                        !formHasFoodFromHotel
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-[#3D5A4E] hover:bg-[#F2F7F5]'
+                      }`}
+                    >
+                      <Building className="w-3.5 h-3.5" />
+                      <span>Hall Only</span>
+                    </button>
+                  </div>
+                </div>
+
+                {!formHasFoodFromHotel && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start space-x-2.5 text-xs text-amber-950">
+                    <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-extrabold">
+                        Hall-Only Mode Active — Managed Independently by F&amp;B Supervisor
+                      </div>
+                      <p className="text-[11px] text-amber-900 leading-relaxed">
+                        Kitchen menus, food pickup timing, buffet position, and Chef notes are hidden. No Executive Chef input or food costing will be required for this booking.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Hall Offer Selection (3 Specific Offers from user brief) */}
               <div>
                 <label className="block text-xs font-bold text-[#192A24] mb-2 flex items-center space-x-1.5">
@@ -3420,6 +3848,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
                       formHallOffer === 'free_with_food'
                         ? 'bg-[#EBF5F0] border-[#236B50] ring-2 ring-[#236B50] shadow-sm'
+                        : !formHasFoodFromHotel
+                        ? 'bg-slate-50/70 border-slate-200 opacity-70 hover:opacity-100 hover:bg-[#F6FAF8]'
                         : 'bg-white border-[#E2ECE7] hover:bg-[#F6FAF8]'
                     }`}
                   >
@@ -3593,13 +4023,48 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     <label className="block text-xs font-semibold text-[#192A24] mb-1">Time Slot *</label>
                     <select
                       value={formTimeSlot}
-                      onChange={(e) => setFormTimeSlot(e.target.value as TimeSlot)}
+                      onChange={(e) => {
+                        const nextSlot = e.target.value as TimeSlot;
+                        setFormTimeSlot(nextSlot);
+                        setFormBookingHours(getDefaultHallHoursForTimeSlot(nextSlot));
+                      }}
                       className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
                     >
                       <option value="morning">Morning (10:00 AM - 3:00 PM)</option>
                       <option value="evening">Evening (6:00 PM - 12:00 AM)</option>
                       <option value="full_day">Full Day (9:00 AM - Midnight)</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#192A24] mb-1">
+                      Hall Booking Hours * <span className="text-[#236B50] font-bold">(Hours Spent)</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        required
+                        min={0.5}
+                        max={24}
+                        step={0.5}
+                        value={formBookingHours || ''}
+                        onChange={(e) => setFormBookingHours(parseFloat(e.target.value) || 0)}
+                        placeholder="e.g. 6"
+                        className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 pr-12 text-xs font-bold font-mono text-[#192A24] focus:outline-none focus:border-[#236B50] tabular-nums"
+                      />
+                      <span className="absolute right-3 top-2 text-[11px] font-bold text-[#5A6F66] pointer-events-none">
+                        hrs
+                      </span>
+                    </div>
+                    {(currentUser.permissions.canViewCosting || currentUser.permissions.canViewProfits) ? (
+                      <span className="text-[10px] text-[#236B50] font-bold mt-1 block font-mono tabular-nums">
+                        Hall Fixed Cost: {safeBookingHours} hrs × {HALL_FIXED_COST_PER_HOUR} AED/hr = {formatCurrency(hallDirectCost)}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-[#5A6F66] font-medium mt-1 block tabular-nums">
+                        Booked duration: {safeBookingHours} {safeBookingHours === 1 ? 'hour' : 'hours'}
+                      </span>
+                    )}
                   </div>
 
                   <div>
@@ -3690,22 +4155,24 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  {/* 1. Food Pickup Time Field */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#192A24] mb-1">
-                      Food Pickup Time
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={formFoodPickupTime}
-                        onChange={(e) => setFormFoodPickupTime(e.target.value)}
-                        placeholder="e.g. 8:00 PM"
-                        className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                      />
-                      <Clock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
+                  {/* 1. Food Pickup Time Field (Kitchen-related — hidden for Hall Only) */}
+                  {isFoodIncluded && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#192A24] mb-1">
+                        Food Pickup Time
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={formFoodPickupTime}
+                          onChange={(e) => setFormFoodPickupTime(e.target.value)}
+                          placeholder="e.g. 8:00 PM"
+                          className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                        />
+                        <Clock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* 2. Sound System */}
                   <div>
@@ -3869,42 +4336,46 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     </div>
                   </div>
 
-                  {/* 8. Buffet Check Button: Right side, Left side, Center */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#192A24] mb-1">
-                      Buffet Position
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['Right side', 'Left side', 'Center'] as const).map((pos) => (
-                        <button
-                          key={pos}
-                          type="button"
-                          onClick={() => setFormBuffetPosition(prev => prev === pos ? '' : pos)}
-                          className={`py-2 px-1 text-center rounded-xl text-[11px] font-bold transition-all border cursor-pointer ${
-                            formBuffetPosition === pos
-                              ? 'bg-[#236B50] text-white border-[#236B50] shadow-xs'
-                              : 'bg-white text-slate-700 border-[#D5E5DE] hover:bg-slate-50'
-                          }`}
-                        >
-                          {pos}
-                        </button>
-                      ))}
+                  {/* 8. Buffet Check Button: Right side, Left side, Center (Kitchen-related — hidden for Hall Only) */}
+                  {isFoodIncluded && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#192A24] mb-1">
+                        Buffet Position
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['Right side', 'Left side', 'Center'] as const).map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setFormBuffetPosition(prev => prev === pos ? '' : pos)}
+                            className={`py-2 px-1 text-center rounded-xl text-[11px] font-bold transition-all border cursor-pointer ${
+                              formBuffetPosition === pos
+                                ? 'bg-[#236B50] text-white border-[#236B50] shadow-xs'
+                                : 'bg-white text-slate-700 border-[#D5E5DE] hover:bg-slate-50'
+                            }`}
+                          >
+                            {pos}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* 9. Complementary Items */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#192A24] mb-1">
-                      Complementary Items (Comma-separated)
-                    </label>
-                    <input
-                      type="text"
-                      value={formComplementaryItems}
-                      onChange={(e) => setFormComplementaryItems(e.target.value)}
-                      placeholder="e.g. Water, Soft drinks (leave blank if none)"
-                      className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                    />
-                  </div>
+                  {/* 9. Complementary Items (Kitchen/Food-related — hidden for Hall Only) */}
+                  {isFoodIncluded && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#192A24] mb-1">
+                        Complementary Items (Comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={formComplementaryItems}
+                        onChange={(e) => setFormComplementaryItems(e.target.value)}
+                        placeholder="e.g. Water, Soft drinks (leave blank if none)"
+                        className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -4202,20 +4673,36 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 );
               })()}
 
-              {/* Notes for the Chef (Crucial User Requirement) */}
-              <div>
-                <label className="block text-xs font-bold text-[#192A24] mb-1 flex items-center space-x-1.5">
-                  <ChefHat className="w-4 h-4 text-[#236B50]" />
-                  <span>Notes for the Chef (Food preparation, spice levels, replenishment timing)</span>
-                </label>
-                <textarea
-                  rows={2}
-                  value={formChefNotes}
-                  onChange={(e) => setFormChefNotes(e.target.value)}
-                  placeholder="e.g. Mild spice for biryani, extra live replenishment for appetizers at 8:30 PM, vegetarian items kept on separate counter."
-                  className="w-full bg-white border border-[#D5E5DE] rounded-xl p-3 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                />
-              </div>
+              {/* Notes for the Chef (Shown only when Hotel Food is included) / Supervisor Setup Notes (Hall Only) */}
+              {isFoodIncluded ? (
+                <div>
+                  <label className="block text-xs font-bold text-[#192A24] mb-1 flex items-center space-x-1.5">
+                    <ChefHat className="w-4 h-4 text-[#236B50]" />
+                    <span>Notes for the Chef (Food preparation, spice levels, replenishment timing)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formChefNotes}
+                    onChange={(e) => setFormChefNotes(e.target.value)}
+                    placeholder="e.g. Mild spice for biryani, extra live replenishment for appetizers at 8:30 PM, vegetarian items kept on separate counter."
+                    className="w-full bg-white border border-[#D5E5DE] rounded-xl p-3 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-[#192A24] mb-1 flex items-center space-x-1.5">
+                    <Building className="w-4 h-4 text-[#236B50]" />
+                    <span>F&amp;B Supervisor Hall Setup Notes (Optional — No Chef Input Required)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formSpecialRequests}
+                    onChange={(e) => setFormSpecialRequests(e.target.value)}
+                    placeholder="e.g. Client bringing outside catering/cake, stage mic check 30 min prior, supervisor coordinates hall handover directly."
+                    className="w-full bg-white border border-[#D5E5DE] rounded-xl p-3 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+              )}
 
               {/* Advance Payment & Outstanding Balance Settle Terms (Francis F&B Workflow) */}
               <div className="p-4 bg-[#F8FAF9] rounded-2xl border border-[#D5E5DE] space-y-3">
@@ -4227,54 +4714,149 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   <span className="text-[11px] font-bold text-[#236B50]">Handled by: {currentUser.name}</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#192A24] mb-1">Total Bill (Agreed Price)</label>
-                    <div className="w-full bg-[#EBF3EF] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-extrabold text-[#192A24] font-mono">
-                      {formatCurrency(subtotalRev)}
+                {!isFoodIncluded ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">
+                          Original Price (Hall Only AED) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={formHallRentalPrice}
+                          onChange={(e) => setFormHallRentalPrice(Math.max(0, parseFloat(e.target.value) || 0))}
+                          className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] font-bold font-mono focus:outline-none focus:border-[#236B50] tabular-nums"
+                        />
+                        {effectiveDecorCharged > 0 && (
+                          <span className="text-[10px] text-[#5A6F66] mt-1 block font-mono tabular-nums">
+                            + Decor {formatCurrency(effectiveDecorCharged)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">
+                          Discount (AED)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={formDiscount}
+                          onChange={(e) => setFormDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                          className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-rose-700 font-bold font-mono focus:outline-none focus:border-[#236B50] tabular-nums"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">
+                          Total Bill (Agreed Price)
+                        </label>
+                        <div className="w-full bg-[#EBF3EF] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-extrabold text-[#192A24] font-mono tabular-nums">
+                          {formatCurrency(subtotalRev)}
+                        </div>
+                        {formDiscount > 0 && (
+                          <span className="text-[10px] text-[#236B50] font-semibold mt-1 block font-mono tabular-nums">
+                            {formatCurrency(calculatedHallCharged + effectiveDecorCharged)} − {formatCurrency(formDiscount)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Paid Now (AED) *</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={formDeposit}
+                          onChange={(e) => setFormDeposit(parseFloat(e.target.value) || 0)}
+                          className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-emerald-800 font-bold font-mono focus:outline-none focus:border-[#236B50] tabular-nums"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Mode</label>
+                        <select
+                          value={formAdvancePaymentMode}
+                          onChange={(e) => setFormAdvancePaymentMode(e.target.value as any)}
+                          className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
+                        >
+                          <option value="Cash">Cash</option>
+                          <option value="Card">Card</option>
+                          <option value="Bank Transfer">Bank Transfer</option>
+                          <option value="Cheque">Cheque</option>
+                          <option value="Online">Online</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#192A24] mb-1">Balance to Pay</label>
+                        <div className={`w-full border rounded-xl px-3 py-2 text-xs font-black text-center font-mono tabular-nums ${
+                          formDeposit >= subtotalRev && subtotalRev > 0
+                            ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                            : 'bg-amber-100 border-amber-300 text-amber-900'
+                        }`}>
+                          {formDeposit >= subtotalRev && subtotalRev > 0
+                            ? '0.00 AED • SETTLED' 
+                            : `${Math.max(0, subtotalRev - formDeposit).toFixed(2)} AED`}
+                        </div>
+                      </div>
                     </div>
                   </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#192A24] mb-1">Total Bill (Agreed Price)</label>
+                      <div className="w-full bg-[#EBF3EF] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-extrabold text-[#192A24] font-mono">
+                        {formatCurrency(subtotalRev)}
+                      </div>
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Paid Now (AED) *</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={formDeposit}
-                      onChange={(e) => setFormDeposit(parseFloat(e.target.value) || 0)}
-                      className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-emerald-800 font-bold font-mono focus:outline-none focus:border-[#236B50]"
-                    />
-                  </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Paid Now (AED) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={formDeposit}
+                        onChange={(e) => setFormDeposit(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-emerald-800 font-bold font-mono focus:outline-none focus:border-[#236B50]"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Mode</label>
-                    <select
-                      value={formAdvancePaymentMode}
-                      onChange={(e) => setFormAdvancePaymentMode(e.target.value as any)}
-                      className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
-                    >
-                      <option value="Cash">Cash</option>
-                      <option value="Card">Card</option>
-                      <option value="Bank Transfer">Bank Transfer</option>
-                      <option value="Cheque">Cheque</option>
-                      <option value="Online">Online</option>
-                    </select>
-                  </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#192A24] mb-1">Advance Mode</label>
+                      <select
+                        value={formAdvancePaymentMode}
+                        onChange={(e) => setFormAdvancePaymentMode(e.target.value as any)}
+                        className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] font-bold focus:outline-none focus:border-[#236B50]"
+                      >
+                        <option value="Cash">Cash</option>
+                        <option value="Card">Card</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="Online">Online</option>
+                      </select>
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-[#192A24] mb-1">Balance to Pay</label>
-                    <div className={`w-full border rounded-xl px-3 py-2 text-xs font-black text-center font-mono ${
-                      formDeposit >= subtotalRev && subtotalRev > 0
-                        ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
-                        : 'bg-amber-100 border-amber-300 text-amber-900'
-                    }`}>
-                      {formDeposit >= subtotalRev && subtotalRev > 0
-                        ? '0.00 AED • SETTLED' 
-                        : `${Math.max(0, subtotalRev - formDeposit).toFixed(2)} AED`}
+                    <div>
+                      <label className="block text-xs font-semibold text-[#192A24] mb-1">Balance to Pay</label>
+                      <div className={`w-full border rounded-xl px-3 py-2 text-xs font-black text-center font-mono ${
+                        formDeposit >= subtotalRev && subtotalRev > 0
+                          ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                          : 'bg-amber-100 border-amber-300 text-amber-900'
+                      }`}>
+                        {formDeposit >= subtotalRev && subtotalRev > 0
+                          ? '0.00 AED • SETTLED' 
+                          : `${Math.max(0, subtotalRev - formDeposit).toFixed(2)} AED`}
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-[#192A24] mb-1">Payment Terms Notice on Prospectus (Optional)</label>
@@ -4296,10 +4878,12 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                       ? 'Real-Time Financial Preview for this Booking'
                       : 'Real-Time Client Billing Preview'}
                   </div>
-                  <div className="text-xs text-[#3D5A4E]">
+                  <div className="text-xs text-[#3D5A4E] tabular-nums">
                     Charged to Client: <strong className="text-[#192A24]">{formatCurrency(subtotalRev)}</strong>
-                    {currentUser.permissions.canViewProfits && (
+                    {' '}• Duration: <strong className="text-[#192A24]">{safeBookingHours} hrs</strong>
+                    {(currentUser.permissions.canViewProfits || currentUser.permissions.canViewCosting) && (
                       <>
+                        {' '}• Hall Fixed Cost ({safeBookingHours}h × {HALL_FIXED_COST_PER_HOUR} AED): <strong className="text-[#192A24]">{formatCurrency(hallDirectCost)}</strong>
                         {' '}• Hotel Direct Cost: <strong className="text-[#192A24]">{formatCurrency(totalDirectCosts)}</strong>
                       </>
                     )}
@@ -4343,7 +4927,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
               )}
 
               {/* Form Buttons */}
-              <div className="flex justify-end space-x-3 pt-3 border-t border-[#E2ECE7]">
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-[#E2ECE7]">
                 <button
                   type="button"
                   onClick={() => {
@@ -4353,6 +4937,15 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   className="px-5 py-2.5 bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#284B3D] text-xs font-bold rounded-full transition-colors cursor-pointer"
                 >
                   Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => submitBookingForm(undefined, true)}
+                  className="px-5 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold rounded-full transition-all cursor-pointer flex items-center space-x-1.5"
+                  title="Save and open Function Prospectus preview to verify details before printing or downloading"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>{editingBooking ? 'Save & Preview Prospectus' : 'Save & Check Prospectus Paper'}</span>
                 </button>
                 <button
                   type="submit"

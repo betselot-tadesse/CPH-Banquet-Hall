@@ -42,7 +42,7 @@ import {
   LeadSource, 
   BanquetFollowUpTemplate 
 } from '../types';
-import { calculateEventFinancials, formatCurrency, formatPercent, getLiveTodayInfo } from '../utils/costCalculations';
+import { calculateEventFinancials, formatCurrency, formatPercent, getLiveTodayInfo, isPartyConfirmedEnded } from '../utils/costCalculations';
 import { AppStorage } from '../services/storage';
 import { BANQUET_FOLLOW_UP_TEMPLATES } from '../data/initialData';
 import { MarketingRoasBarChart, MonthlyComparativeMetric } from './MarketingRoasBarChart';
@@ -200,7 +200,7 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
         : (rep?.historicalBanquetRevenue ?? 0);
       const directCosts = hasLiveBookings
         ? finList.reduce((s, f) => s + f.totalDirectCosts, 0)
-        : (rep?.historicalDirectCosts !== undefined ? rep.historicalDirectCosts : totalRev * 0.32);
+        : (rep?.historicalDirectCosts ?? 0);
       const netProfit = totalRev - directCosts - adSpend;
       const roas = adSpend > 0 ? parseFloat((totalRev / adSpend).toFixed(2)) : 0;
       const cpr = rep?.cprAED && rep.cprAED > 0
@@ -208,16 +208,16 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
         : (leadsGen > 0 ? parseFloat((adSpend / leadsGen).toFixed(2)) : 0);
       const bookingsCount = hasLiveBookings
         ? bks.length
-        : (rep?.historicalPartiesCount ?? (totalRev > 0 ? Math.max(1, Math.round(totalRev / 10000)) : 0));
+        : (rep?.historicalPartiesCount ?? 0);
       const convRate = leadsGen > 0 ? parseFloat(((bookingsCount / leadsGen) * 100).toFixed(2)) : 0;
       const cac = bookingsCount > 0 ? parseFloat((adSpend / bookingsCount).toFixed(2)) : adSpend;
       const mktPercent = totalRev > 0 ? parseFloat(((adSpend / totalRev) * 100).toFixed(1)) : 0;
       const finishedCount = hasLiveBookings
-        ? bks.filter(b => b.partyEnded || b.status === 'completed').length
-        : (m.key < '2026-09' ? bookingsCount : 0);
+        ? bks.filter(b => isPartyConfirmedEnded(b)).length
+        : 0;
       const upcomingCount = hasLiveBookings
-        ? bks.filter(b => !b.partyEnded && b.status !== 'cancelled').length
-        : (m.key >= '2026-09' ? bookingsCount : 0);
+        ? bks.filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b)).length
+        : bookingsCount;
 
       return {
         monthKey: m.key,

@@ -17,7 +17,12 @@ import {
   Download
 } from 'lucide-react';
 import { BookingEvent, UserProfile } from '../types';
-import { formatCurrency, formatPercent } from '../utils/costCalculations';
+import {
+  formatCurrency,
+  formatPercent,
+  calculateHallFixedCost,
+  HALL_FIXED_COST_PER_HOUR,
+} from '../utils/costCalculations';
 import { downloadElementAsPdf } from '../utils/pdfDownloader';
 
 interface PostingReportModalProps {
@@ -41,6 +46,10 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
   const rawIngredientsCost = entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0);
   const laborAndUtilitiesCost = booking.hasFoodFromHotel ? guests * 4.20 : 0;
   const totalDirectFoodCost = booking.foodCostActualTotal || (rawIngredientsCost + laborAndUtilitiesCost);
+  const hallHours = booking.bookingHours || 0;
+  const hallRate = booking.hallCostPerHour && booking.hallCostPerHour > 0 ? booking.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
+  const hallFixedCost = calculateHallFixedCost(booking.bookingHours, booking.hallDirectCost, hallRate);
+  const totalCombinedPostingCost = totalDirectFoodCost + hallFixedCost;
   const grossProfit = billedFoodRevenue - totalDirectFoodCost;
   const foodCostPercent = billedFoodRevenue > 0 ? (totalDirectFoodCost / billedFoodRevenue) * 100 : 0;
   const marginPercent = billedFoodRevenue > 0 ? (grossProfit / billedFoodRevenue) * 100 : 0;
@@ -80,8 +89,10 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
       ['Subtotal Raw Ingredients (AED)', '', '', '', rawIngredientsCost.toFixed(2)],
       ['Kitchen Labor & Utilities (AED)', '', '', '', laborAndUtilitiesCost.toFixed(2)],
       ['TOTAL DIRECT FOOD COST (AED)', '', '', '', totalDirectFoodCost.toFixed(2)],
+      ['Hall Fixed Costing (' + (hallHours > 0 ? `${hallHours} hrs x ${hallRate} AED/hr` : 'Standard Facility') + ')', '', '', '', hallFixedCost.toFixed(2)],
+      ['TOTAL POSTED DIRECT COST (FOOD + HALL) (AED)', '', '', '', totalCombinedPostingCost.toFixed(2)],
       ['Billed Food Revenue (AED)', '', '', '', billedFoodRevenue.toFixed(2)],
-      ['Gross Profit Margin (AED)', '', '', '', grossProfit.toFixed(2)],
+      ['Gross Food Profit Margin (AED)', '', '', '', grossProfit.toFixed(2)],
       ['Food Cost %', '', '', '', `${foodCostPercent.toFixed(1)}%`],
     ];
 
@@ -218,7 +229,9 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
             <div>
               <span className="text-slate-500 block text-[11px]">Party Date & Hall:</span>
               <strong className="text-slate-900 font-bold">{booking.eventDate}</strong>
-              <span className="text-[10px] text-slate-500 block">{booking.hallName}</span>
+              <span className="text-[10px] text-slate-500 block">
+                {booking.hallName}{hallHours > 0 ? ` • ${hallHours} hrs` : ''}
+              </span>
             </div>
             <div>
               <span className="text-slate-500 block text-[11px]">Guest Headcount:</span>
@@ -305,7 +318,7 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
           </div>
 
           {/* Section 2: Financial Margin & Profitability Audit */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
               <span className="text-[10px] text-slate-500 font-bold uppercase block">Billed Food Revenue</span>
               <div className="text-base font-black text-slate-900 mt-1">{formatCurrency(billedFoodRevenue)}</div>
@@ -319,7 +332,15 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
             </div>
 
             <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
-              <span className="text-[10px] text-slate-500 font-bold uppercase block">Gross Profit Margin</span>
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Hall Fixed Costing</span>
+              <div className="text-base font-black text-slate-900 mt-1">{formatCurrency(hallFixedCost)}</div>
+              <span className="text-[10px] text-slate-500">
+                {hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : 'Standard facility OH'}
+              </span>
+            </div>
+
+            <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-2xs">
+              <span className="text-[10px] text-slate-500 font-bold uppercase block">Food Gross Profit</span>
               <div className="text-base font-black text-[#236B50] mt-1">+{formatCurrency(grossProfit)}</div>
               <span className="text-[10px] text-[#236B50] font-bold">{formatPercent(marginPercent)} Margin</span>
             </div>
@@ -387,10 +408,32 @@ export const PostingReportModal: React.FC<PostingReportModalProps> = ({
                     <td className="py-2 px-3 text-right text-slate-400">—</td>
                     <td className="py-2 px-3 text-right font-bold text-slate-900">{laborAndUtilitiesCost.toFixed(2)}</td>
                   </tr>
+                  {hallFixedCost > 0 && (
+                    <>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>
+                            5030 - Banquet Hall Fixed Costing ({hallHours > 0 ? `${hallHours} hrs × ${hallRate} AED/hr` : 'Facility Overhead'})
+                          </strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">Banquet Facility</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{hallFixedCost.toFixed(2)}</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 px-3">
+                          <strong>2020 - Hall Facility Fixed Cost Allocation</strong>
+                        </td>
+                        <td className="py-2 px-3 text-slate-600">General Ledger</td>
+                        <td className="py-2 px-3 text-right text-slate-400">—</td>
+                        <td className="py-2 px-3 text-right font-bold text-slate-900">{hallFixedCost.toFixed(2)}</td>
+                      </tr>
+                    </>
+                  )}
                   <tr className="bg-purple-100/50 font-black text-purple-950">
                     <td colSpan={2} className="py-2.5 px-3 text-right">BALANCED JOURNAL POSTING TOTALS:</td>
-                    <td className="py-2.5 px-3 text-right">{totalDirectFoodCost.toFixed(2)} AED</td>
-                    <td className="py-2.5 px-3 text-right">{totalDirectFoodCost.toFixed(2)} AED</td>
+                    <td className="py-2.5 px-3 text-right">{totalCombinedPostingCost.toFixed(2)} AED</td>
+                    <td className="py-2.5 px-3 text-right">{totalCombinedPostingCost.toFixed(2)} AED</td>
                   </tr>
                 </tbody>
               </table>

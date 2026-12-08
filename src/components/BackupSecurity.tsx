@@ -34,6 +34,7 @@ interface BackupSecurityProps {
   currentUser: UserProfile;
   bookings?: BookingEvent[];
   onRefreshState: () => void;
+  onOpenPresentationPdf?: () => void;
 }
 
 type SubTabType = 
@@ -53,6 +54,7 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
   currentUser,
   bookings = [],
   onRefreshState,
+  onOpenPresentationPdf,
 }) => {
   const isChef = currentUser.role === 'executive_chef';
   const isAccounts = currentUser.role === 'accounts_executive';
@@ -123,12 +125,14 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
 
   // Chef's completed kitchen ingredient usage vouchers
   const chefCompletedParties = useMemo(() => {
-    return bookings.filter(b => 
-      (b.chefPartyEntries && b.chefPartyEntries.length > 0) || 
-      b.chefUsageLogged || 
-      b.chefApproved ||
-      b.costingStatus === 'forwarded_to_accounts' ||
-      b.costingStatus === 'costed_by_arun'
+    return bookings.filter(b =>
+      b.hasFoodFromHotel && (
+        (b.chefPartyEntries && b.chefPartyEntries.length > 0) ||
+        b.chefUsageLogged ||
+        b.chefApproved ||
+        b.costingStatus === 'forwarded_to_accounts' ||
+        b.costingStatus === 'costed_by_arun'
+      )
     ).sort((a, b) => {
       const timeA = new Date(a.chefApprovedAt || a.eventDate).getTime();
       const timeB = new Date(b.chefApprovedAt || b.eventDate).getTime();
@@ -138,11 +142,13 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
 
   // Accounts' costed banquet parties & GL posting reports
   const accountsCostedParties = useMemo(() => {
-    return bookings.filter(b => 
-      b.costingStatus === 'costed_by_arun' || 
-      b.arunCostedAt || 
-      b.postingReportGenerated ||
-      b.arunApproved
+    return bookings.filter(b =>
+      b.hasFoodFromHotel && (
+        b.costingStatus === 'costed_by_arun' ||
+        b.arunCostedAt ||
+        b.postingReportGenerated ||
+        b.arunApproved
+      )
     ).sort((a, b) => {
       const timeA = new Date(a.arunCostedAt || a.eventDate).getTime();
       const timeB = new Date(b.arunCostedAt || b.eventDate).getTime();
@@ -223,8 +229,19 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
           </p>
         </div>
 
-        {/* Sub-tab Switcher: tailored specifically for each role */}
-        <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex flex-wrap gap-1 text-xs font-semibold self-start sm:self-auto">
+        {/* Sub-tab Switcher + Presentation PDF shortcut */}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onOpenPresentationPdf && (
+            <button
+              type="button"
+              onClick={onOpenPresentationPdf}
+              className="px-3.5 py-2 rounded-2xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-bold shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>System Presentation PDF</span>
+            </button>
+          )}
+          <div className="bg-[#EBF3EF] p-1 rounded-2xl border border-[#D5E5DE] flex flex-wrap gap-1 text-xs font-semibold">
           {isChef && (
             <>
               <button
@@ -368,6 +385,7 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
               </button>
             </>
           )}
+          </div>
         </div>
       </div>
 

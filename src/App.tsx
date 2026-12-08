@@ -19,7 +19,13 @@ import {
   EventChecklistItem
 } from './types';
 import { AppStorage } from './services/storage';
-import { getBookingPaymentSummary, getFunctionProspectusFinancials, getLiveTodayInfo } from './utils/costCalculations';
+import {
+  getBookingPaymentSummary,
+  getFunctionProspectusFinancials,
+  getLiveTodayInfo,
+  calculateHallFixedCost,
+  HALL_FIXED_COST_PER_HOUR,
+} from './utils/costCalculations';
 import { Navbar } from './components/Navbar';
 import { Dashboard } from './components/Dashboard';
 import { BookingsManager } from './components/BookingsManager';
@@ -32,6 +38,7 @@ import { BanquetPartyA4Sheet } from './components/BanquetPartyA4Sheet';
 import { MarketingManager } from './components/MarketingManager';
 import { QuickCashSettlementModal } from './components/QuickCashSettlementModal';
 import { AiAnalysisPanel } from './components/AiAnalysisPanel';
+import { SystemPresentationPdfModal } from './components/SystemPresentationPdfModal';
 import { 
   Building2, 
   Calendar, 
@@ -47,6 +54,7 @@ import {
   Clock,
   CreditCard,
   Banknote,
+  FileText,
   X 
 } from 'lucide-react';
 
@@ -75,6 +83,7 @@ export default function App() {
   // Global modals and routing targets
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [createBookingTrigger, setCreateBookingTrigger] = useState(false);
+  const [editBookingTrigger, setEditBookingTrigger] = useState<BookingEvent | null>(null);
   const [chefUsageModalBooking, setChefUsageModalBooking] = useState<BookingEvent | null>(null);
 
   const handleOpenNewBookingModal = () => {
@@ -86,6 +95,7 @@ export default function App() {
   const [a4InitialPage, setA4InitialPage] = useState<1 | 2 | 3 | undefined>(undefined);
   const [invoiceTargetBookingId, setInvoiceTargetBookingId] = useState<string | undefined>(undefined);
   const [quickCashSettleBooking, setQuickCashSettleBooking] = useState<BookingEvent | null>(null);
+  const [presentationModalOpen, setPresentationModalOpen] = useState<boolean>(false);
 
   const openA4Modal = (b: BookingEvent, page?: 1 | 2 | 3) => {
     setA4InitialPage(page);
@@ -115,6 +125,12 @@ export default function App() {
   const { todayStr, todayDisplayStr } = getLiveTodayInfo();
 
   const relevantNotifications = notifications.filter(n => {
+    if (n.bookingId && ['chef_action_required', 'chef_finished', 'accounts_costed'].includes(n.type || '')) {
+      const linkedBooking = bookings.find(b => b.id === n.bookingId);
+      if (linkedBooking && !linkedBooking.hasFoodFromHotel) {
+        return false;
+      }
+    }
     if (currentUser.role === 'general_manager') {
       // GM gets high-level exceptions only (no routine booking/settlement spam)
       return Array.isArray(n.targetRoles) && n.targetRoles.includes('general_manager') &&
@@ -185,6 +201,14 @@ export default function App() {
   };
 
   const handleUpdateBooking = (updatedBooking: BookingEvent) => {
+    const existingTarget = bookings.find(b => b.id === updatedBooking.id);
+    if (
+      existingTarget &&
+      updatedBooking.status === 'cancelled' &&
+      (existingTarget.status === 'completed' || Boolean(existingTarget.partyEnded))
+    ) {
+      return;
+    }
     const updated = bookings.map(b => b.id === updatedBooking.id ? updatedBooking : b);
     setBookings(updated);
     AppStorage.setBookings(updated);
@@ -219,6 +243,7 @@ export default function App() {
       currentUser
     );
     setAuditLogs(AppStorage.getAuditLogs());
+    setNotifications(AppStorage.getNotifications());
   };
 
   const handleToggleChecklistItem = (
@@ -262,9 +287,41 @@ export default function App() {
     setAuditLogs(AppStorage.getAuditLogs());
   };
 
+  const handleConfirmFnbFinalReadiness = (bookingId: string) => {
+    const target = bookings.find(b => b.id === bookingId);
+    if (!target) return;
+
+    const updated = bookings.map(b =>
+      b.id === bookingId
+        ? {
+            ...b,
+            fnbFinalConfirmed: true,
+            fnbFinalConfirmedAt: new Date().toISOString(),
+            fnbFinalConfirmedBy: currentUser.name,
+            isTentative: false,
+            status: b.status === 'cancelled' ? b.status : ('confirmed' as const),
+          }
+        : b
+    );
+    setBookings(updated);
+    AppStorage.setBookings(updated);
+    AppStorage.addAuditLog(
+      'F&B Final Event Confirmation Completed',
+      `${currentUser.name} gave final F&B confirmation for ${target.clientName} (${target.bookingNumber}, Event Date: ${target.eventDate}, ${target.hallName}).`,
+      'Booking',
+      currentUser
+    );
+    setAuditLogs(AppStorage.getAuditLogs());
+    setNotifications(AppStorage.getNotifications());
+  };
+
   const handleConfirmPartyEnded = (bookingId: string) => {
     const target = bookings.find(b => b.id === bookingId);
     if (!target) return;
+    const { todayStr: liveToday } = getLiveTodayInfo();
+    if (target.eventDate && target.eventDate > liveToday) return;
+
+    const hasHotelFood = Boolean(target.hasFoodFromHotel);
 
     const updated = bookings.map(b => {
       if (b.id === bookingId) {
@@ -278,7 +335,7 @@ export default function App() {
           partyEndedAt: new Date().toISOString(),
           partyEndedConfirmedBy: currentUser.name,
           status: 'completed' as const,
-          costingStatus: 'party_ended_pending_chef' as const,
+          costingStatus: hasHotelFood ? ('party_ended_pending_chef' as const) : ('not_started' as const),
         };
       }
       return b;
@@ -289,21 +346,25 @@ export default function App() {
 
     AppStorage.addAuditLog(
       'Party Ended Confirmed by Supervisor',
-      `Francis D'Souza confirmed party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Forwarded directly to Chef Karim's Costing Required queue.`,
+      hasHotelFood
+        ? `${currentUser.name} confirmed party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Forwarded directly to Executive Chef's Costing Required queue.`
+        : `${currentUser.name} confirmed Hall-Only party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Handled solely by F&B Supervisor — no kitchen or food costing required.`,
       'Booking',
       currentUser
     );
 
-    AppStorage.addNotification({
-      title: 'Party Concluded - Chef Kitchen Stamping Required',
-      message: `Party for ${target.clientName} (${target.bookingNumber}) on ${target.eventDate} concluded. Executive Chef Karim must log kitchen quantities and issue Chef Stamp Paper.`,
-      type: 'chef_action_required',
-      targetRoles: ['executive_chef', 'general_manager'],
-      bookingId: target.id,
-      actionRequired: 'cost_party_chef',
-    });
+    if (hasHotelFood) {
+      AppStorage.addNotification({
+        title: 'Party Concluded - Chef Kitchen Stamping Required',
+        message: `Party for ${target.clientName} (${target.bookingNumber}) on ${target.eventDate} concluded. Executive Chef Karim must log kitchen quantities and issue Chef Stamp Paper.`,
+        type: 'chef_action_required',
+        targetRoles: ['executive_chef', 'general_manager'],
+        bookingId: target.id,
+        actionRequired: 'cost_party_chef',
+      });
+    }
 
-    // RULE: "make sure to send notification for francis after the party ends he have to settle balance that is must"
+    // Mandatory balance settlement notification for F&B Supervisor when unpaid balance exists
     const paySummary = getBookingPaymentSummary(target);
     const balance = paySummary.balanceToPay;
 
@@ -385,6 +446,11 @@ export default function App() {
       alert('Permission Denied: Only Executive Chef Karim Zayani can enter ingredient usage.');
       return;
     }
+    const targetCheck = bookings.find(b => b.id === bookingId);
+    if (targetCheck && !targetCheck.hasFoodFromHotel) {
+      alert('Hall-Only bookings without hotel food do not require kitchen costing and are handled solely by the F&B Supervisor.');
+      return;
+    }
     const updatedBookings = bookings.map(b => {
       if (b.id === bookingId) {
         return {
@@ -439,6 +505,10 @@ export default function App() {
     }
 
     const currentBooking = bookings.find(b => b.id === bookingId);
+    if (currentBooking && !currentBooking.hasFoodFromHotel) {
+      alert('Hall-Only bookings without hotel food do not require food costing and are handled solely by the F&B Supervisor.');
+      return;
+    }
 
     // If Accounts is saving costing, strictly preserve the Chef's entered ingredients and quantities!
     let finalEntries = entries;
@@ -502,7 +572,12 @@ export default function App() {
     if (targetBooking && invoices.some(i => i.bookingId === bookingId)) {
       const updatedInvoices = invoices.map(inv => {
         if (inv.bookingId === bookingId) {
-          const totalCost = actualCost + targetBooking.hallDirectCost + targetBooking.decorAndAVCost + targetBooking.staffingCost;
+          const hallCost = calculateHallFixedCost(
+            targetBooking.bookingHours,
+            targetBooking.hallDirectCost,
+            targetBooking.hallCostPerHour || HALL_FIXED_COST_PER_HOUR
+          );
+          const totalCost = actualCost + hallCost + targetBooking.decorAndAVCost + targetBooking.staffingCost;
           const grossProfit = inv.grandTotal - totalCost;
           const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
           return {
@@ -732,6 +807,16 @@ export default function App() {
                 <span>Today: {todayDisplayStr}</span>
               </div>
 
+              <button
+                type="button"
+                onClick={() => setPresentationModalOpen(true)}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] border border-[#D5E5DE] text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="View or Download Complete System Features Presentation PDF"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
+                <span>Presentation PDF</span>
+              </button>
+
               {/* Real-time Notification Bell */}
               <div className="relative">
                 <button
@@ -814,9 +899,12 @@ export default function App() {
                                     {targetBooking.bookingNumber} • {targetBooking.eventDate}
                                   </span>
                                   <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
-                                    {/* Action button for Francis: Party Ended Confirmation Prompt */}
+                                    {/* Action button for Francis: Party Ended Confirmation Prompt (only when event date has arrived) */}
                                     {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') &&
-                                     (notif.actionRequired === 'confirm_party_ended' || notif.type === 'party_ended_confirm_prompt' || (!targetBooking.partyEnded && targetBooking.eventDate <= todayStr)) && (
+                                     !targetBooking.partyEnded &&
+                                     targetBooking.status !== 'cancelled' &&
+                                     (!targetBooking.eventDate || targetBooking.eventDate <= todayStr) &&
+                                     (notif.actionRequired === 'confirm_party_ended' || notif.type === 'party_ended_confirm_prompt' || targetBooking.eventDate <= todayStr) && (
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -831,6 +919,7 @@ export default function App() {
 
                                     {/* Action button for Chef: Kitchen quantities entry */}
                                     {currentUser.role === 'executive_chef' &&
+                                     targetBooking.hasFoodFromHotel &&
                                      (notif.actionRequired === 'cost_party_chef' || notif.type === 'chef_action_required' || (targetBooking.partyEnded && !targetBooking.chefApproved)) && (
                                       <button
                                         type="button"
@@ -846,6 +935,7 @@ export default function App() {
 
                                     {/* Action button for Accounts: Costing entry */}
                                     {currentUser.role === 'accounts_executive' && 
+                                     targetBooking.hasFoodFromHotel &&
                                      (targetBooking.costingStatus === 'forwarded_to_accounts' || (!targetBooking.arunCostedAt && targetBooking.chefApproved)) && (
                                       <button
                                         type="button"
@@ -940,6 +1030,7 @@ export default function App() {
                 onOpenBookingModal={handleOpenNewBookingModal}
                 onOpenChefUsageModal={(b) => setChefUsageModalBooking(b)}
                 onConfirmPartyEnded={handleConfirmPartyEnded}
+                onConfirmFnbFinalReadiness={handleConfirmFnbFinalReadiness}
                 onSettleCashBalance={(b) => setQuickCashSettleBooking(b)}
                 onToggleChecklistItem={handleToggleChecklistItem}
                 onAddChecklistItem={handleAddChecklistItem}
@@ -964,6 +1055,8 @@ export default function App() {
                 setBookingModalOpen={setBookingModalOpen}
                 createBookingTrigger={createBookingTrigger}
                 onConsumeCreateTrigger={() => setCreateBookingTrigger(false)}
+                editBookingTrigger={editBookingTrigger}
+                onConsumeEditTrigger={() => setEditBookingTrigger(null)}
               />
             )}
 
@@ -1083,6 +1176,7 @@ export default function App() {
                 currentUser={currentUser}
                 bookings={bookings}
                 onRefreshState={refreshAllState}
+                onOpenPresentationPdf={() => setPresentationModalOpen(true)}
               />
             )}
           </main>
@@ -1106,6 +1200,12 @@ export default function App() {
           onUpdateBooking={(b) => {
             handleUpdateBooking(b);
             setA4ModalBooking(b);
+          }}
+          onEditBooking={(b) => {
+            setA4ModalBooking(null);
+            setA4InitialPage(undefined);
+            setEditBookingTrigger(b);
+            setActiveTab('bookings');
           }}
         />
       )}
@@ -1135,6 +1235,14 @@ export default function App() {
           onSettled={handleCashBalanceSettled}
         />
       )}
+
+      {/* System Features & Workflows Presentation PDF Modal */}
+      <SystemPresentationPdfModal
+        isOpen={presentationModalOpen}
+        onClose={() => setPresentationModalOpen(false)}
+        currentUser={currentUser}
+        bookings={bookings}
+      />
     </div>
   );
 }

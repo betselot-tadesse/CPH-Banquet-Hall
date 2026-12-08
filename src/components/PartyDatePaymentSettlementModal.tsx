@@ -14,7 +14,7 @@ import {
   FileCheck
 } from 'lucide-react';
 import { BookingEvent, UserProfile } from '../types';
-import { formatCurrency, getBookingPaymentSummary } from '../utils/costCalculations';
+import { formatCurrency, getBookingPaymentSummary, getLiveTodayInfo } from '../utils/costCalculations';
 
 interface PartyDatePaymentSettlementModalProps {
   booking: BookingEvent;
@@ -39,6 +39,9 @@ export const PartyDatePaymentSettlementModal: React.FC<PartyDatePaymentSettlemen
   // Unified financials
   const paySummary = getBookingPaymentSummary(booking);
   const currentTotal = paySummary.totalBill;
+  const { todayStr } = getLiveTodayInfo();
+  const isFutureParty = Boolean(booking.eventDate && booking.eventDate > todayStr);
+  const isPartyToday = Boolean(booking.eventDate && booking.eventDate === todayStr);
 
   const [agreedAmount, setAgreedAmount] = useState<number>(currentTotal);
   const [depositSoFar] = useState<number>(paySummary.totalPaid);
@@ -46,7 +49,7 @@ export const PartyDatePaymentSettlementModal: React.FC<PartyDatePaymentSettlemen
   const [paymentMethod, setPaymentMethod] = useState<string>('Cash on Arrival');
   const [guestCountAdjusted, setGuestCountAdjusted] = useState<number>(booking.guestCount);
   const [settlementNotes, setSettlementNotes] = useState<string>('Full balance settled with F&B Supervisor Francis on party arrival.');
-  const [confirmPartyEnded, setConfirmPartyEnded] = useState<boolean>(!booking.partyEnded);
+  const [confirmPartyEnded, setConfirmPartyEnded] = useState<boolean>(false);
 
   const outstandingRemaining = Math.max(0, parseFloat((agreedAmount - (depositSoFar + newPaymentAmount)).toFixed(2)));
   const isSettlingInFull = outstandingRemaining <= 0.01;
@@ -59,7 +62,7 @@ export const PartyDatePaymentSettlementModal: React.FC<PartyDatePaymentSettlemen
       finalTotalPaid,
       paymentMethod,
       settlementNotes,
-      confirmPartyEnded && isSettlingInFull
+      confirmPartyEnded && isSettlingInFull && !isFutureParty
     );
     onClose();
   };
@@ -79,8 +82,14 @@ export const PartyDatePaymentSettlementModal: React.FC<PartyDatePaymentSettlemen
                 <h3 className="font-extrabold text-[#192A24] text-base">
                   Party Date Arrival & Balance Settlement
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                  Party Today!
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  isFutureParty
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : isPartyToday
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {isFutureParty ? 'Scheduled Upcoming' : isPartyToday ? 'Party Today!' : 'Event Concluded'}
                 </span>
               </div>
               <p className="text-xs text-[#52685F]">
@@ -227,26 +236,34 @@ export const PartyDatePaymentSettlementModal: React.FC<PartyDatePaymentSettlemen
               />
             </div>
 
-            {/* Francis Party Ended Option (Enforces Full Settlement First) */}
+            {/* Francis Party Ended Option (Enforces Event Date Arrival & Full Settlement First) */}
             <div className="pt-2 border-t border-slate-200">
-              <label className={`flex items-start space-x-2.5 p-3 rounded-xl border transition-all cursor-pointer ${
-                confirmPartyEnded ? 'bg-[#E8F5EE] border-[#236B50]' : 'bg-slate-50 border-slate-200'
+              <label className={`flex items-start space-x-2.5 p-3 rounded-xl border transition-all ${
+                isFutureParty || !isSettlingInFull
+                  ? 'bg-slate-50 border-slate-200 opacity-80 cursor-not-allowed'
+                  : confirmPartyEnded
+                  ? 'bg-[#E8F5EE] border-[#236B50] cursor-pointer'
+                  : 'bg-slate-50 border-slate-200 cursor-pointer'
               }`}>
                 <input
                   type="checkbox"
-                  checked={confirmPartyEnded}
-                  disabled={!isSettlingInFull}
-                  onChange={(e) => setConfirmPartyEnded(e.target.checked)}
+                  checked={confirmPartyEnded && !isFutureParty}
+                  disabled={!isSettlingInFull || isFutureParty}
+                  onChange={(e) => {
+                    if (!isFutureParty) setConfirmPartyEnded(e.target.checked);
+                  }}
                   className="mt-0.5 w-4 h-4 text-[#236B50] rounded focus:ring-[#236B50]"
                 />
                 <div className="text-xs">
                   <span className="font-extrabold text-[#192A24] block">
-                    🏁 Mark Party as Ended / Concluded (Notifies Chef Karim immediately)
+                    🏁 Confirm Party as Ended / Concluded (Requires F&amp;B Confirmation)
                   </span>
                   <span className="text-[11px] text-[#5A6F66]">
-                    {isSettlingInFull 
-                      ? 'Balance will be 100% settled. This will unlock the BEO sheet and move the party to Chef Karim\'s kitchen logging queue.' 
-                      : '⚠️ Requires 100% settled balance. Francis must collect the full remaining balance before confirming the party has ended.'}
+                    {isFutureParty
+                      ? `Party date (${booking.eventDate}) has not arrived yet. It stays in Scheduled Banquets until the event date arrives and F&B confirms it has ended or been cancelled.`
+                      : !isSettlingInFull
+                      ? '⚠️ Requires 100% settled balance. Francis must collect the full remaining balance before confirming the party has ended.'
+                      : 'Leave unchecked unless the party has physically concluded today and F&B is confirming completion.'}
                   </span>
                 </div>
               </label>

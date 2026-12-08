@@ -43,7 +43,7 @@ import {
   Area
 } from 'recharts';
 import { BookingEvent, MetaAdMonthlyReport, UserProfile } from '../types';
-import { calculateEventFinancials, formatCurrency, formatPercent } from '../utils/costCalculations';
+import { calculateEventFinancials, formatCurrency, formatPercent, isPartyConfirmedEnded } from '../utils/costCalculations';
 import { 
   MonthlyDetailedAggregate, 
   MonthlyReportDocModal, 
@@ -149,18 +149,10 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
       if (!hasLiveBookings) {
         if (report?.historicalBanquetRevenue !== undefined) {
           grossRevenueAED = report.historicalBanquetRevenue;
-          totalDirectCostsAED = report.historicalDirectCosts !== undefined ? report.historicalDirectCosts : (grossRevenueAED * 0.32);
-          foodCostAED = totalDirectCostsAED * 0.85;
-          partiesCount = report.historicalPartiesCount !== undefined
-            ? report.historicalPartiesCount
-            : (grossRevenueAED > 0 ? Math.max(1, Math.round(grossRevenueAED / 10000)) : 0);
-          totalGuests = report.historicalGuestsCount !== undefined ? report.historicalGuestsCount : (partiesCount * 70);
-        } else if (report?.roasMultiplier && report?.adSpendAED) {
-          grossRevenueAED = report.adSpendAED * report.roasMultiplier;
-          totalDirectCostsAED = grossRevenueAED * 0.32;
-          foodCostAED = totalDirectCostsAED * 0.85;
-          partiesCount = Math.max(1, Math.round(grossRevenueAED / 10000));
-          totalGuests = partiesCount * 70;
+          totalDirectCostsAED = report.historicalDirectCosts ?? 0;
+          foodCostAED = 0;
+          partiesCount = report.historicalPartiesCount ?? 0;
+          totalGuests = report.historicalGuestsCount ?? 0;
         }
       }
 
@@ -179,8 +171,8 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
       const netProfitAfterMarketingAED = grossProfitAED - adSpendAED;
       const netMarginPercent = grossRevenueAED > 0 ? (netProfitAfterMarketingAED / grossRevenueAED) * 100 : 0;
 
-      const completedCount = monthBookings.filter(b => b.partyEnded || b.status === 'completed').length;
-      const upcomingCount = monthBookings.filter(b => !b.partyEnded && b.status !== 'cancelled').length;
+      const completedCount = monthBookings.filter(b => isPartyConfirmedEnded(b)).length;
+      const upcomingCount = monthBookings.filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b)).length;
 
       return {
         monthKey,
@@ -310,7 +302,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
         whatsappSpendAED: wa,
       } : undefined,
       historicalBanquetRevenue: histRev > 0 ? histRev : undefined,
-      historicalDirectCosts: histRev > 0 ? parseFloat((histRev * 0.32).toFixed(2)) : undefined,
+      historicalDirectCosts: editModalMonth.reportRecord?.historicalDirectCosts,
       historicalPartiesCount: histParties > 0 ? histParties : undefined,
       historicalGuestsCount: histGuests > 0 ? histGuests : undefined,
       insertedAt: new Date().toISOString(),

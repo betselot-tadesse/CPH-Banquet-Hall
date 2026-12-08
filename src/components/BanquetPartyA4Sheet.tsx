@@ -18,10 +18,22 @@ import {
   DollarSign,
   ShieldCheck,
   CreditCard,
-  Receipt
+  Receipt,
+  Edit
 } from 'lucide-react';
 import { BookingEvent, BanquetPackage, RecipeMenuItem, UserProfile, RawIngredient } from '../types';
-import { calculateEventFinancials, getBookingPaymentSummary, getFunctionProspectusFinancials, computeRecipeDirectCost, formatCurrency, formatPercent } from '../utils/costCalculations';
+import {
+  calculateEventFinancials,
+  getBookingPaymentSummary,
+  getFunctionProspectusFinancials,
+  computeRecipeDirectCost,
+  formatCurrency,
+  formatPercent,
+  getLiveTodayInfo,
+  HALL_FIXED_COST_PER_HOUR,
+  getDefaultHallHoursForTimeSlot,
+  calculateHallFixedCost
+} from '../utils/costCalculations';
 import { getBanquetMenuById } from '../data/banquetMenus';
 import { downloadElementAsPdf } from '../utils/pdfDownloader';
 import { AppStorage } from '../services/storage';
@@ -35,6 +47,7 @@ interface BanquetPartyA4SheetProps {
   onClose: () => void;
   onOpenChefUsageModal?: (booking: BookingEvent) => void;
   onUpdateBooking?: (booking: BookingEvent) => void;
+  onEditBooking?: (booking: BookingEvent) => void;
   initialPage?: 1 | 2 | 3;
 }
 
@@ -47,6 +60,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
   onClose,
   onOpenChefUsageModal,
   onUpdateBooking,
+  onEditBooking,
   initialPage,
 }) => {
   const fin = calculateEventFinancials(booking);
@@ -80,6 +94,96 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
   const [settlePaymentMode, setSettlePaymentMode] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Cheque' | 'Online'>('Cash');
   const [settleNotes, setSettleNotes] = useState<string>("Full balance settled with F&B Supervisor Francis on party arrival.");
   const [isSubmittingSettlement, setIsSubmittingSettlement] = useState(false);
+
+  // Pre-Party / Pre-Prospectus Editable Quick-Fix State
+  const canEditBeforePartyEnds = Boolean(
+    currentUser.permissions.canManageBookings &&
+    !booking.partyEnded &&
+    !booking.lockDetails?.isLocked &&
+    booking.status !== 'cancelled' &&
+    (onUpdateBooking || onEditBooking)
+  );
+  const [showQuickEdit, setShowQuickEdit] = useState(false);
+  const [quickEditError, setQuickEditError] = useState<string | null>(null);
+  const [editClientName, setEditClientName] = useState(booking.clientName);
+  const [editClientPhone, setEditClientPhone] = useState(booking.clientPhone);
+  const [editEventDate, setEditEventDate] = useState(booking.eventDate);
+  const [editBookingHours, setEditBookingHours] = useState<number>(
+    booking.bookingHours && booking.bookingHours > 0
+      ? booking.bookingHours
+      : getDefaultHallHoursForTimeSlot(booking.timeSlot)
+  );
+  const [editEventTimeSpan, setEditEventTimeSpan] = useState(booking.eventTimeSpan || '');
+  const [editFoodPickupTime, setEditFoodPickupTime] = useState(booking.foodPickupTime || '');
+  const [editGuestCount, setEditGuestCount] = useState<number>(booking.guestCount);
+  const [editVenueFloor, setEditVenueFloor] = useState(booking.venueFloor || booking.hallName || '');
+  const [editSeatingStyle, setEditSeatingStyle] = useState(booking.seatingStyle || '');
+  const [editTableClothColor, setEditTableClothColor] = useState(booking.tableClothColor || '');
+  const [editStagePosition, setEditStagePosition] = useState(booking.stagePosition || '');
+  const [editBuffetPosition, setEditBuffetPosition] = useState(booking.buffetPosition || '');
+  const [editSoundSystem, setEditSoundSystem] = useState(
+    booking.soundSystem === true || String(booking.soundSystem).toLowerCase() === 'yes'
+      ? 'Yes'
+      : booking.soundSystem === false || String(booking.soundSystem).toLowerCase() === 'no'
+      ? 'No'
+      : ''
+  );
+  const [editProjector, setEditProjector] = useState(
+    booking.projector === true || String(booking.projector).toLowerCase() === 'yes'
+      ? 'Yes'
+      : booking.projector === false || String(booking.projector).toLowerCase() === 'no'
+      ? 'No'
+      : ''
+  );
+  const [editFoodPricePerGuest, setEditFoodPricePerGuest] = useState<number>(booking.foodPricePerGuestCharged || 0);
+  const [editHallRental, setEditHallRental] = useState<number>(booking.hallRentalCharged || 0);
+  const [editDiscount, setEditDiscount] = useState<number>(booking.discountAmount || 0);
+  const [editDepositPaid, setEditDepositPaid] = useState<number>(paySummary.totalPaid);
+  const [editPaymentTermsNotice, setEditPaymentTermsNotice] = useState(booking.paymentTermsNotice || '');
+  const [editNotes, setEditNotes] = useState(
+    booking.hasFoodFromHotel ? (booking.chefNotes || '') : (booking.specialRequests || '')
+  );
+
+  const openQuickEditPanel = () => {
+    setQuickEditError(null);
+    setEditClientName(booking.clientName);
+    setEditClientPhone(booking.clientPhone);
+    setEditEventDate(booking.eventDate);
+    setEditBookingHours(
+      booking.bookingHours && booking.bookingHours > 0
+        ? booking.bookingHours
+        : getDefaultHallHoursForTimeSlot(booking.timeSlot)
+    );
+    setEditEventTimeSpan(booking.eventTimeSpan || '');
+    setEditFoodPickupTime(booking.foodPickupTime || '');
+    setEditGuestCount(booking.guestCount);
+    setEditVenueFloor(booking.venueFloor || booking.hallName || '');
+    setEditSeatingStyle(booking.seatingStyle || '');
+    setEditTableClothColor(booking.tableClothColor || '');
+    setEditStagePosition(booking.stagePosition || '');
+    setEditBuffetPosition(booking.buffetPosition || '');
+    setEditSoundSystem(
+      booking.soundSystem === true || String(booking.soundSystem).toLowerCase() === 'yes'
+        ? 'Yes'
+        : booking.soundSystem === false || String(booking.soundSystem).toLowerCase() === 'no'
+        ? 'No'
+        : ''
+    );
+    setEditProjector(
+      booking.projector === true || String(booking.projector).toLowerCase() === 'yes'
+        ? 'Yes'
+        : booking.projector === false || String(booking.projector).toLowerCase() === 'no'
+        ? 'No'
+        : ''
+    );
+    setEditFoodPricePerGuest(booking.foodPricePerGuestCharged || 0);
+    setEditHallRental(booking.hallRentalCharged || 0);
+    setEditDiscount(booking.discountAmount || 0);
+    setEditDepositPaid(paySummary.totalPaid);
+    setEditPaymentTermsNotice(booking.paymentTermsNotice || '');
+    setEditNotes(booking.hasFoodFromHotel ? (booking.chefNotes || '') : (booking.specialRequests || ''));
+    setShowQuickEdit(prev => !prev);
+  };
 
   const ingredientsMap = new Map<string, RawIngredient>(ingredients.map(i => [i.id, i]));
 
@@ -217,6 +321,11 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
 
   const handleEndPartyNow = () => {
     if (!onUpdateBooking) return;
+    const { todayStr } = getLiveTodayInfo();
+    if (booking.eventDate && booking.eventDate > todayStr) {
+      setLockedTabNotice(`⚠️ Cannot confirm party ended yet: Registered event date (${booking.eventDate}) has not arrived.`);
+      return;
+    }
     if (!isBalanceSettled) {
       setLockedTabNotice(`⚠️ Cannot mark party ended: Outstanding balance of ${formatCurrency(balanceToPay)} must be 100% settled by Francis first!`);
       return;
@@ -230,9 +339,108 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
       partyEnded: true,
       partyEndedAt: new Date().toISOString(),
       partyEndedConfirmedBy: currentUser.name,
-      costingStatus: booking.hasFoodFromHotel ? 'party_ended_pending_chef' : (booking.costingStatus === 'not_started' ? 'party_ended_pending_chef' : booking.costingStatus),
+      costingStatus: booking.hasFoodFromHotel ? 'party_ended_pending_chef' : 'not_started',
     };
     onUpdateBooking(updated);
+  };
+
+  const handleSaveProspectusQuickFix = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateBooking) return;
+    if (editClientName.trim().length < 2) {
+      setQuickEditError('Client Name must be at least 2 characters.');
+      return;
+    }
+    if (!editEventDate) {
+      setQuickEditError('Please specify a valid Event Date.');
+      return;
+    }
+    if (!editGuestCount || editGuestCount < 1) {
+      setQuickEditError('Guest count must be at least 1.');
+      return;
+    }
+    if (!Number.isFinite(editBookingHours) || editBookingHours <= 0 || editBookingHours > 24) {
+      setQuickEditError('Hall duration must be between 0.5 and 24 hours.');
+      return;
+    }
+
+    const normalizedEditHours = parseFloat(editBookingHours.toFixed(2));
+    const recalculatedHallDirectCost = calculateHallFixedCost(normalizedEditHours, 0, HALL_FIXED_COST_PER_HOUR);
+
+    const tempBooking: BookingEvent = {
+      ...booking,
+      clientName: editClientName.trim(),
+      clientPhone: editClientPhone.trim(),
+      eventDate: editEventDate,
+      bookingHours: normalizedEditHours,
+      hallCostPerHour: HALL_FIXED_COST_PER_HOUR,
+      hallDirectCost: recalculatedHallDirectCost,
+      eventTimeSpan: editEventTimeSpan.trim() || undefined,
+      foodPickupTime: booking.hasFoodFromHotel ? (editFoodPickupTime.trim() || undefined) : undefined,
+      guestCount: editGuestCount,
+      hallName: editVenueFloor.trim() || booking.hallName,
+      venueFloor: editVenueFloor.trim() || booking.venueFloor,
+      seatingStyle: editSeatingStyle.trim() || undefined,
+      tableClothColor: editTableClothColor.trim() || undefined,
+      stagePosition: (editStagePosition as BookingEvent['stagePosition']) || undefined,
+      buffetPosition: booking.hasFoodFromHotel ? ((editBuffetPosition as BookingEvent['buffetPosition']) || undefined) : undefined,
+      soundSystem: (editSoundSystem as BookingEvent['soundSystem']) || undefined,
+      projector: (editProjector as BookingEvent['projector']) || undefined,
+      foodPricePerGuestCharged: booking.hasFoodFromHotel ? Math.max(0, editFoodPricePerGuest) : 0,
+      hallRentalCharged: Math.max(0, editHallRental),
+      discountAmount: Math.max(0, editDiscount),
+      depositPaid: Math.max(0, editDepositPaid),
+      paymentTermsNotice: editPaymentTermsNotice.trim() || undefined,
+      chefNotes: booking.hasFoodFromHotel ? (editNotes.trim() || undefined) : booking.chefNotes,
+      specialRequests: !booking.hasFoodFromHotel ? (editNotes.trim() || undefined) : booking.specialRequests,
+    };
+
+    const recalculatedFin = calculateEventFinancials(tempBooking);
+    const nextTotalBill = parseFloat(recalculatedFin.grandTotalChargedToClient.toFixed(2));
+    const nextDeposit = Math.max(0, parseFloat(editDepositPaid.toFixed(2)));
+    const nextBalance = Math.max(0, parseFloat((nextTotalBill - nextDeposit).toFixed(2)));
+    const isSettledNow = nextTotalBill > 0 ? nextBalance <= 0.01 : true;
+
+    const existingPayments = booking.payments ? [...booking.payments] : [];
+    const syncedPayments = existingPayments.length === 0
+      ? (nextDeposit > 0 ? [{
+          id: `pay_${Date.now()}`,
+          bookingId: booking.id,
+          date: booking.bookingDate || new Date().toISOString().substring(0, 10),
+          amount: nextDeposit,
+          paymentType: 'advance' as const,
+          paymentMode: (booking.advancePaymentMode as any) || 'Cash',
+          receiptNumber: `CPH-RCP-${booking.bookingNumber.replace(/[^0-9]/g, '') || Date.now().toString().slice(-5)}`,
+          receivedBy: currentUser.name,
+          notes: 'Advance corrected prior to Prospectus generation',
+          createdAt: new Date().toISOString(),
+        }] : [])
+      : existingPayments.length === 1
+      ? [{ ...existingPayments[0], amount: nextDeposit }]
+      : existingPayments;
+
+    const isPrePartyEdit = !booking.partyEnded && !booking.finalSettledAt && !(booking.payments || []).some(p => p.paymentType === 'balance');
+
+    const updatedBooking: BookingEvent = {
+      ...tempBooking,
+      payments: syncedPayments,
+      totalBillPayable: nextTotalBill,
+      balanceToPay: nextBalance,
+      finalPaymentConfirmed: isSettledNow,
+      fpPrePartyTotalBill: isPrePartyEdit ? nextTotalBill : (booking.fpPrePartyTotalBill ?? fpFin.fpTotalBill),
+      fpPrePartyAdvancePaid: isPrePartyEdit ? nextDeposit : (booking.fpPrePartyAdvancePaid ?? fpFin.fpAdvancePaid),
+      fpPrePartyAdvanceMode: isPrePartyEdit ? (nextDeposit > 0 ? (booking.advancePaymentMode || 'Cash') : undefined) : booking.fpPrePartyAdvanceMode,
+    };
+
+    onUpdateBooking(updatedBooking);
+    AppStorage.addAuditLog(
+      'Corrected Prospectus Details',
+      `${currentUser.name} corrected pre-party prospectus details for ${updatedBooking.clientName} (${updatedBooking.bookingNumber}) before generating prospectus paper.`,
+      'Booking',
+      currentUser
+    );
+    setShowQuickEdit(false);
+    setQuickEditError(null);
   };
 
   return (
@@ -388,6 +596,23 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
               )}
             </div>
 
+            {/* Edit Details Before Generating Prospectus (available pre-party while unlocked) */}
+            {canEditBeforePartyEnds && (
+              <button
+                type="button"
+                onClick={openQuickEditPanel}
+                className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-extrabold transition-all cursor-pointer border ${
+                  showQuickEdit
+                    ? 'bg-[#236B50] text-white border-[#236B50]'
+                    : 'bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] border-[#C5E5D5]'
+                }`}
+                title="Fix any booking or prospectus details before party ends or before printing the prospectus paper"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>{showQuickEdit ? 'Close Editor' : 'Edit Details'}</span>
+              </button>
+            )}
+
             {/* Download as PDF Button */}
             <button
               onClick={handleDownloadPdf}
@@ -420,6 +645,291 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Inline Pre-Prospectus Correction Panel (Fix errors before generating FP / before party ends) */}
+        {showQuickEdit && canEditBeforePartyEnds && (
+          <form
+            onSubmit={handleSaveProspectusQuickFix}
+            className="bg-[#F4FAF7] border-b-2 border-[#236B50] p-5 print:hidden space-y-4"
+          >
+            <div className="max-w-4xl mx-auto bg-white rounded-2xl p-5 border border-[#C5E5D5] shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E2ECE7]">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#192A24] flex items-center space-x-2">
+                    <Edit className="w-4 h-4 text-[#236B50]" />
+                    <span>Fix Booking &amp; Prospectus Details (Before Party Ends)</span>
+                  </h3>
+                  <p className="text-[11px] text-[#5A6F66] mt-0.5">
+                    Update any client, hall, setup, or pricing mistakes directly here before printing or saving the Function Prospectus paper.
+                  </p>
+                </div>
+                {onEditBooking && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowQuickEdit(false);
+                      onEditBooking(booking);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-[#EBF3EF] hover:bg-[#D5E5DE] text-[#236B50] text-xs font-bold cursor-pointer shrink-0 self-start sm:self-auto"
+                  >
+                    Open Full Booking &amp; Menu Form &rarr;
+                  </button>
+                )}
+              </div>
+
+              {quickEditError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {quickEditError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Client Name *</label>
+                  <input
+                    type="text"
+                    value={editClientName}
+                    onChange={(e) => setEditClientName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Client Phone</label>
+                  <input
+                    type="text"
+                    value={editClientPhone}
+                    onChange={(e) => setEditClientPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Event Date *</label>
+                  <input
+                    type="date"
+                    value={editEventDate}
+                    onChange={(e) => setEditEventDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Guest Count *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={editGuestCount}
+                    onChange={(e) => setEditGuestCount(parseInt(e.target.value, 10) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Hall / Venue Floor</label>
+                  <input
+                    type="text"
+                    value={editVenueFloor}
+                    onChange={(e) => setEditVenueFloor(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Hall Duration (Hours) *</label>
+                  <input
+                    type="number"
+                    min="0.5"
+                    max="24"
+                    step="0.5"
+                    value={editBookingHours || ''}
+                    onChange={(e) => setEditBookingHours(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] font-mono focus:outline-none focus:border-[#236B50]"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Event Time Span</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 7:00 PM - 11:30 PM"
+                    value={editEventTimeSpan}
+                    onChange={(e) => setEditEventTimeSpan(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                {booking.hasFoodFromHotel && (
+                  <div>
+                    <label className="block font-bold text-[#192A24] mb-1">Food Pickup Time</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 8:15 PM"
+                      value={editFoodPickupTime}
+                      onChange={(e) => setEditFoodPickupTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Seating Style</label>
+                  <input
+                    type="text"
+                    value={editSeatingStyle}
+                    onChange={(e) => setEditSeatingStyle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Tablecloth Color</label>
+                  <input
+                    type="text"
+                    value={editTableClothColor}
+                    onChange={(e) => setEditTableClothColor(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Sound System</label>
+                  <select
+                    value={editSoundSystem}
+                    onChange={(e) => setEditSoundSystem(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  >
+                    <option value="">Not specified</option>
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Projector</label>
+                  <select
+                    value={editProjector}
+                    onChange={(e) => setEditProjector(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  >
+                    <option value="">Not specified</option>
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Stage Position</label>
+                  <select
+                    value={editStagePosition}
+                    onChange={(e) => setEditStagePosition(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  >
+                    <option value="">Not specified</option>
+                    <option value="Left side">Left side</option>
+                    <option value="Center">Center</option>
+                    <option value="Right side">Right side</option>
+                  </select>
+                </div>
+
+                {booking.hasFoodFromHotel ? (
+                  <div>
+                    <label className="block font-bold text-[#192A24] mb-1">Food Price / Guest (AED)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={editFoodPricePerGuest}
+                      onChange={(e) => setEditFoodPricePerGuest(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] font-mono focus:outline-none focus:border-[#236B50]"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-bold text-[#192A24] mb-1">Hall Rental (AED)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={editHallRental}
+                      onChange={(e) => setEditHallRental(parseFloat(e.target.value) || 0)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] font-mono focus:outline-none focus:border-[#236B50]"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Discount (AED)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={editDiscount}
+                    onChange={(e) => setEditDiscount(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] font-mono focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Advance Paid (AED)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={editDepositPaid}
+                    onChange={(e) => setEditDepositPaid(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] font-mono focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#192A24] mb-1">Payment Terms Notice</label>
+                  <input
+                    type="text"
+                    value={editPaymentTermsNotice}
+                    onChange={(e) => setEditPaymentTermsNotice(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+
+                {booking.hasFoodFromHotel && (
+                  <div>
+                    <label className="block font-bold text-[#192A24] mb-1">Buffet Position</label>
+                    <select
+                      value={editBuffetPosition}
+                      onChange={(e) => setEditBuffetPosition(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                    >
+                      <option value="">Not specified</option>
+                      <option value="Left side">Left side</option>
+                      <option value="Center">Center</option>
+                      <option value="Right side">Right side</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block font-bold text-[#192A24] mb-1">
+                    {booking.hasFoodFromHotel ? 'Chef / Kitchen Notes' : 'Supervisor Hall Setup Notes'}
+                  </label>
+                  <input
+                    type="text"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] focus:outline-none focus:border-[#236B50]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-2 border-t border-[#E2ECE7]">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickEdit(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                >
+                  Save Corrections &amp; Refresh Prospectus
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
 
         {/* RULE BANNER: BEO must be done AFTER all balance settled */}
         {!isBalanceSettled ? (
@@ -668,7 +1178,10 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                   <div className="text-[#236B50] font-bold">
                     Party Date: <strong className="text-slate-950 font-mono">{booking.eventDate || '—'}</strong>
                   </div>
-                  <div className="text-slate-500 text-[10px] capitalize">Session: {booking.eventTimeSpan || booking.timeSlot || '—'}</div>
+                  <div className="text-slate-500 text-[10px] capitalize">
+                    Session: {booking.eventTimeSpan || booking.timeSlot || '—'}
+                    {booking.bookingHours ? ` (${booking.bookingHours} hrs)` : ''}
+                  </div>
                 </div>
 
                 <div>
@@ -999,13 +1512,17 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center space-x-1.5">
                   <ChefHat className="w-3.5 h-3.5 text-[#236B50]" />
                   <span>
-                    {booking.costingMethod === 'item_by_item'
+                    {!booking.hasFoodFromHotel
+                      ? `Hall-Only Rental (${booking.clientName}'s Party — ${guests} Guests)`
+                      : booking.costingMethod === 'item_by_item'
                       ? `Dish-by-Dish Food Costing for ${booking.clientName}'s Party (${guests} Guests)`
                       : `Party Buffet Ingredients Logged by Chef Karim & Costed by Accounts (Arun Kumar)`}
                   </span>
                 </h3>
                 <span className="text-[10px] text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                  {booking.costingStatus === 'costed_by_arun'
+                  {!booking.hasFoodFromHotel
+                    ? 'Hall Only · Managed by F&B Supervisor (No Costing)'
+                    : booking.costingStatus === 'costed_by_arun'
                     ? '✓ Verified by Arun (Accounts)'
                     : booking.costingStatus === 'forwarded_to_accounts'
                     ? 'Forwarded to Accounts (Arun)'
@@ -1080,7 +1597,9 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                     ) : (
                       <tr>
                         <td colSpan={6} className="py-3 px-3 text-center text-slate-500 font-sans italic text-xs">
-                          Chef actual kitchen logs not yet recorded. Displaying standard recipe ingredient allocations.
+                          {booking.hasFoodFromHotel
+                            ? 'Chef actual kitchen logs not yet recorded. Displaying standard recipe ingredient allocations.'
+                            : 'Hall-Only booking (no hotel food). Handled solely by F&B Supervisor — no kitchen ingredients or food costing required.'}
                         </td>
                       </tr>
                     )}
@@ -1152,6 +1671,9 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                             : booking.hallOffer === 'one_side_hall'
                             ? 'One-Side Partition Offer (1,000 AED)'
                             : 'Full Hall Rental Only (1,500 AED)'}
+                          {booking.bookingHours
+                            ? ` • Fixed Hall Cost: ${booking.bookingHours} hrs × ${fin.hallCostPerHour} AED/hr`
+                            : ''}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono text-slate-900">
@@ -1164,7 +1686,11 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                         {formatCurrency(fin.hallGrossProfit)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono text-slate-700">
-                        {booking.hallRentalCharged > 0 ? formatPercent(fin.hallMarginPercent) : 'Direct OH'}
+                        {booking.hallRentalCharged > 0
+                          ? formatPercent(fin.hallMarginPercent)
+                          : booking.bookingHours
+                          ? `${booking.bookingHours}h × ${fin.hallCostPerHour}`
+                          : 'Direct OH'}
                       </td>
                     </tr>
 
@@ -1347,6 +1873,7 @@ export const BanquetPartyA4Sheet: React.FC<BanquetPartyA4SheetProps> = ({
                 <span>TIME : </span>
                 <span className="font-mono text-[#236B50] font-black">
                   {booking.eventTimeSpan || '—'}
+                  {booking.bookingHours ? ` (${booking.bookingHours} hrs)` : ''}
                 </span>
               </div>
             </div>
