@@ -39,6 +39,7 @@ import { MarketingManager } from './components/MarketingManager';
 import { QuickCashSettlementModal } from './components/QuickCashSettlementModal';
 import { AiAnalysisPanel } from './components/AiAnalysisPanel';
 import { SystemPresentationPdfModal } from './components/SystemPresentationPdfModal';
+import { GmPendingTracker } from './components/GmPendingTracker';
 import { 
   Building2, 
   Calendar, 
@@ -146,7 +147,7 @@ export default function App() {
 
     // Enforce clean role workspace boundaries matching Navbar
     if (user.role === 'general_manager') {
-      if (!['dashboard', 'reports', 'ai_analysis'].includes(activeTab)) {
+      if (!['dashboard', 'gm_pending', 'reports', 'ai_analysis'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'executive_chef') {
@@ -756,6 +757,7 @@ export default function App() {
           mobileOpen={mobileOpen}
           setMobileOpen={setMobileOpen}
           bookings={bookings}
+          marketingReports={marketingReports}
           onOpenBookingModal={handleOpenNewBookingModal}
         />
 
@@ -893,7 +895,7 @@ export default function App() {
                                   {notif.title}
                                 </span>
                                 <span className="text-[10px] text-[#5A6F66] shrink-0 font-medium">
-                                  {notif.timestamp.substring(11, 16)}
+                                  {(notif.timestamp || '').substring(11, 16)}
                                 </span>
                               </div>
                               <p className="text-[11px] text-[#3D5A4E] leading-relaxed">
@@ -1040,6 +1042,16 @@ export default function App() {
                 onSettleCashBalance={(b) => setQuickCashSettleBooking(b)}
                 onToggleChecklistItem={handleToggleChecklistItem}
                 onAddChecklistItem={handleAddChecklistItem}
+              />
+            )}
+
+            {activeTab === 'gm_pending' && currentUser.role === 'general_manager' && (
+              <GmPendingTracker
+                bookings={bookings}
+                invoices={invoices}
+                marketingReports={marketingReports}
+                onOpenA4Sheet={(b, page) => openA4Modal(b, page)}
+                onNavigate={(tab) => setActiveTab(tab)}
               />
             )}
 

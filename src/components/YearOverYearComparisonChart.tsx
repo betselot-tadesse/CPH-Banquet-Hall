@@ -72,7 +72,7 @@ export const YearOverYearComparisonChart: React.FC<YearOverYearComparisonChartPr
     const monthKey = `${year}-${String(monthNum).padStart(2, '0')}`;
     const report = marketingReports.find(r => r.monthKey === monthKey);
     const monthBookings = bookings.filter(
-      b => b.status !== 'cancelled' && b.eventDate.startsWith(monthKey)
+      b => b.status !== 'cancelled' && b.eventDate?.startsWith(monthKey)
     );
     const hasLiveBookings = monthBookings.length > 0;
 

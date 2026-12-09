@@ -21,7 +21,13 @@ import {
   Plus,
   MoreHorizontal
 } from 'lucide-react';
-import { UserProfile, UserRole, BookingEvent } from '../types';
+import { UserProfile, UserRole, BookingEvent, MetaAdMonthlyReport } from '../types';
+import {
+  getLiveTodayInfo,
+  getBookingPaymentSummary,
+  isPartyConfirmedEnded,
+  getDaysUntilEvent,
+} from '../utils/costCalculations';
 
 interface NavbarProps {
   activeTab: string;
@@ -30,6 +36,7 @@ interface NavbarProps {
   allUsers: UserProfile[];
   onSwitchUser: (user: UserProfile) => void;
   bookings?: BookingEvent[];
+  marketingReports?: MetaAdMonthlyReport[];
   lastBackupTime?: string;
   mobileOpen?: boolean;
   setMobileOpen?: (open: boolean) => void;
@@ -43,11 +50,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   allUsers,
   onSwitchUser,
   bookings = [],
+  marketingReports = [],
   mobileOpen = false,
   setMobileOpen = () => {},
   onOpenBookingModal,
 }) => {
   const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const { todayStr, currentMonthStr } = getLiveTodayInfo();
 
   // Compute pending items for Chef and Accounts
   const chefPendingCount = bookings.filter(b => 
@@ -55,15 +64,48 @@ export const Navbar: React.FC<NavbarProps> = ({
     b.partyEnded && 
     (!b.chefApproved || b.costingStatus === 'party_ended_pending_chef') &&
     b.costingStatus !== 'forwarded_to_accounts' &&
-    b.costingStatus !== 'costed_by_arun'
+    b.costingStatus !== 'costed_by_arun' &&
+    b.costingStatus !== 'approved'
   ).length;
 
   const accountsPendingCount = bookings.filter(b => 
     b.hasFoodFromHotel && 
-    (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun'))
+    (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun' && b.costingStatus !== 'approved'))
   ).length;
 
-  const gmPendingCount = chefPendingCount + accountsPendingCount;
+  const gmPendingBookingsCount = bookings.filter(b => {
+    if (b.status === 'cancelled') return false;
+    const ended = isPartyConfirmedEnded(b, todayStr);
+    const dateArrived = Boolean(b.eventDate && b.eventDate <= todayStr);
+    const pay = getBookingPaymentSummary(b);
+    const daysLeft = getDaysUntilEvent(b.eventDate, todayStr);
+    const supNeedsAction =
+      Boolean(b.isTentative) ||
+      (!ended && dateArrived) ||
+      (!pay.isBalanceSettled && (ended || dateArrived)) ||
+      (!ended && Number.isFinite(daysLeft) && daysLeft >= 0 && daysLeft <= 5 && !b.fnbFinalConfirmed);
+    const chefNeedsAction =
+      b.hasFoodFromHotel &&
+      ended &&
+      !b.chefApproved &&
+      b.costingStatus !== 'forwarded_to_accounts' &&
+      b.costingStatus !== 'costed_by_arun' &&
+      b.costingStatus !== 'approved';
+    const acctNeedsAction =
+      b.hasFoodFromHotel &&
+      (b.costingStatus === 'forwarded_to_accounts' ||
+        (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun' && b.costingStatus !== 'approved'));
+    return supNeedsAction || chefNeedsAction || acctNeedsAction;
+  }).length;
+
+  const currentMonthMetaReport = marketingReports.find(r => r.monthKey === currentMonthStr);
+  const isCurrentMonthMetaMissing = !(
+    currentMonthMetaReport &&
+    ((currentMonthMetaReport.adSpendAED ?? 0) > 0 ||
+      (currentMonthMetaReport.leadsGenerated ?? 0) > 0 ||
+      (currentMonthMetaReport.campaigns?.length ?? 0) > 0)
+  );
+  const gmPendingCount = gmPendingBookingsCount + (isCurrentMonthMetaMissing ? 1 : 0);
 
   // Role-based navigation filtering: streamlined, non-redundant role workflows
   const allNavItems = [
@@ -80,6 +122,14 @@ export const Navbar: React.FC<NavbarProps> = ({
         : 'Supervisor Desk', 
       icon: Home, 
       roles: ['general_manager', 'marketing_executive', 'fnb_supervisor', 'banquet_manager', 'executive_chef', 'accounts_executive'] 
+    },
+    {
+      id: 'gm_pending',
+      label: 'Pending',
+      icon: Clock,
+      roles: ['general_manager'],
+      badge: gmPendingCount,
+      badgeColor: 'bg-amber-400 text-amber-950',
     },
     {
       id: 'reports',
@@ -524,6 +574,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('gm_pending')}
+              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'gm_pending' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              }`}
+            >
+              <Clock className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Pending</span>
+              {gmPendingCount > 0 && (
+                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-black flex items-center justify-center">
+                  {gmPendingCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('reports')}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
                 activeTab === 'reports' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
@@ -581,7 +646,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="grid grid-cols-1 gap-2.5">
                 {allUsers.map((user) => {
                   const isSelected = user.id === currentUser.id;
-                  const initials = user.name
+                  const initials = (user.name || 'Staff')
                     .split(/\s+/)
                     .filter(Boolean)
                     .slice(0, 2)

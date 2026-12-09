@@ -207,7 +207,7 @@ export const BanquetProfitabilityHeatmap: React.FC<BanquetProfitabilityHeatmapPr
       MONTHS.forEach((m, monthIdx) => {
         const monthKey = `${selectedYear}-${String(m.num).padStart(2, '0')}`;
         const report = marketingReports.find(r => r.monthKey === monthKey);
-        const monthBookings = yearLiveBookings.filter(b => b.eventDate.startsWith(monthKey));
+        const monthBookings = yearLiveBookings.filter(b => b.eventDate?.startsWith(monthKey));
         const monthTotalRevenue = monthBookings.reduce(
           (sum, b) => sum + calculateEventFinancials(b).subtotalRevenue,
           0

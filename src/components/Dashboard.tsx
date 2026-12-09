@@ -112,7 +112,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Current Month Performance
   const currentMonthRevenue = useMemo(() => {
-    const monthBookings = bookings.filter(b => b.eventDate.startsWith(currentMonthStr) && b.status !== 'cancelled');
+    const monthBookings = bookings.filter(b => (b.eventDate || '').startsWith(currentMonthStr) && b.status !== 'cancelled');
     const bksRev = monthBookings.reduce((sum, b) => {
       const bill = getBookingPaymentSummary(b).totalBill;
       return sum + bill;
@@ -253,9 +253,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   }, [bookings, todayStr]);
 
-  // Current month stats (October 2026)
+  // Current month stats
   const currentMonthBookings = useMemo(() => {
-    return bookings.filter(b => b.eventDate.startsWith(currentMonthStr));
+    return bookings.filter(b => (b.eventDate || '').startsWith(currentMonthStr));
   }, [bookings, currentMonthStr]);
 
   const currentMonthFinancials = useMemo(() => {
@@ -275,20 +275,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const allBookedParties = useMemo(() => {
     return bookings
       .filter(b => b.status !== 'cancelled' && !isPartyConfirmedEnded(b, todayStr))
-      .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+      .sort((a, b) => (a.eventDate || '').localeCompare(b.eventDate || ''));
   }, [bookings, todayStr]);
 
   const allFinishedParties = useMemo(() => {
     return bookings
       .filter(b => isPartyConfirmedEnded(b, todayStr))
-      .sort((a, b) => b.eventDate.localeCompare(a.eventDate)); // Most recently finished first
+      .sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || '')); // Most recently finished first
   }, [bookings, todayStr]);
 
   // Parties filtered by selected month drill-down
   const displayedParties = useMemo(() => {
     const baseList = partyStatusTab === 'booked' ? allBookedParties : allFinishedParties;
     if (selectedMonthFilter === 'all') return baseList;
-    return baseList.filter(b => b.eventDate.startsWith(selectedMonthFilter));
+    return baseList.filter(b => (b.eventDate || '').startsWith(selectedMonthFilter));
   }, [partyStatusTab, allBookedParties, allFinishedParties, selectedMonthFilter]);
 
   // =========================================================================
@@ -324,7 +324,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         booking: b,
         daysLeft: getDaysUntilEvent(b.eventDate, todayStr),
       }))
-      .sort((a, b) => a.daysLeft - b.daysLeft || a.booking.eventDate.localeCompare(b.booking.eventDate));
+      .sort((a, b) => a.daysLeft - b.daysLeft || (a.booking.eventDate || '').localeCompare(b.booking.eventDate || ''));
   }, [bookings, todayStr]);
 
   // Stage 1.6: Concluded/ended parties (confirmed by F&B) that have outstanding unpaid balance
@@ -380,7 +380,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Yearly and Monthly Banquet Analysis Data Model
   const banquetYearlyMonthlyStats = useMemo(() => {
-    const yearBookings = bookings.filter(b => b.eventDate.startsWith(selectedAnalysisYear));
+    const yearBookings = bookings.filter(b => (b.eventDate || '').startsWith(selectedAnalysisYear));
     
     const monthDefs = [
       { key: `${selectedAnalysisYear}-01`, name: 'January', short: 'Jan' },
@@ -398,7 +398,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     ];
 
     const monthsData = monthDefs.map(m => {
-      const bks = yearBookings.filter(b => b.eventDate.startsWith(m.key));
+      const bks = yearBookings.filter(b => (b.eventDate || '').startsWith(m.key));
       const finList = bks.map(b => calculateEventFinancials(b));
       const report = marketingReports.find(r => r.monthKey === m.key);
       const hasLiveBookings = bks.length > 0;
@@ -574,7 +574,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     const getMonthData = (year: number, monthIndex: number) => {
       const monthKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
       const rep = marketingReports.find(r => r.monthKey === monthKey);
-      const bks = bookings.filter(b => b.status !== 'cancelled' && b.eventDate.startsWith(monthKey));
+      const bks = bookings.filter(b => b.status !== 'cancelled' && (b.eventDate || '').startsWith(monthKey));
       const sales = bks.length > 0
         ? bks.reduce((s, b) => s + calculateEventFinancials(b).subtotalRevenue, 0)
         : (rep?.historicalBanquetRevenue || 0);

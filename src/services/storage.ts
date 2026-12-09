@@ -51,12 +51,21 @@ const STORAGE_KEYS = {
   CPH1_ACTUALS_SYNC: 'crystalplazabanquets_cph1_actuals_sync_v3',
 };
 
-// Safe getItem with fallback
+// Safe getItem with fallback & container-type validation
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback)) {
+      return (Array.isArray(parsed) ? parsed : fallback) as T;
+    }
+    if (typeof fallback === 'object' && fallback !== null) {
+      return (typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback) as T;
+    }
+    return parsed as T;
   } catch (e) {
     console.error(`Failed to load key ${key}`, e);
     return fallback;
@@ -107,7 +116,8 @@ export function decryptPayload<T>(encryptedJson: string): T {
 
 export class AppStorage {
   static getUsers(): UserProfile[] {
-    const rawUsers = loadFromStorage(STORAGE_KEYS.USERS, INITIAL_USERS);
+    const rawUsers = loadFromStorage<UserProfile[]>(STORAGE_KEYS.USERS, INITIAL_USERS)
+      .filter((u): u is UserProfile => Boolean(u && typeof u === 'object' && typeof u.id === 'string'));
     const initialMap = new Map(INITIAL_USERS.map(u => [u.id, u]));
     const existingIds = new Set(rawUsers.map(u => u.id));
     const missing = INITIAL_USERS.filter(u => !existingIds.has(u.id));
@@ -129,9 +139,10 @@ export class AppStorage {
   }
 
   static getActiveUser(): UserProfile {
-    const user = loadFromStorage(STORAGE_KEYS.ACTIVE_USER, INITIAL_USERS[1]); // Default to Abhishek Kumar (GM)
+    const user = loadFromStorage<UserProfile | null>(STORAGE_KEYS.ACTIVE_USER, INITIAL_USERS[1]); // Default to Abhishek Kumar (GM)
     const users = this.getUsers();
-    return users.find(u => u.id === user.id) || users[0];
+    const activeId = user && typeof user === 'object' && typeof user.id === 'string' ? user.id : undefined;
+    return users.find(u => u.id === activeId) || users.find(u => u.id === 'user_gm') || users[0] || INITIAL_USERS[1];
   }
 
   static setActiveUser(user: UserProfile): void {
@@ -339,12 +350,16 @@ export class AppStorage {
       );
       const rawReports = localStorage.getItem(STORAGE_KEYS.MARKETING_REPORTS);
       if (rawReports) {
-        const parsed = JSON.parse(rawReports) as MetaAdMonthlyReport[];
-        const nonSynthetic = parsed.filter(
-          r => r.monthKey < '2025-01' || r.monthKey > '2027-12'
-        );
-        const synced = [...nonSynthetic, ...verifiedActuals].sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-        saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, synced);
+        const parsed = JSON.parse(rawReports);
+        if (Array.isArray(parsed)) {
+          const nonSynthetic = parsed.filter(
+            (r): r is MetaAdMonthlyReport =>
+              Boolean(r && typeof r === 'object' && typeof r.monthKey === 'string') &&
+              (r.monthKey < '2025-01' || r.monthKey > '2027-12')
+          );
+          const synced = [...nonSynthetic, ...verifiedActuals].sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+          saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, synced);
+        }
       }
 
       // 2. Remove all seeded synthetic demo bookings while keeping any user-created bookings
@@ -357,9 +372,13 @@ export class AppStorage {
       ]);
       const rawBookings = localStorage.getItem(STORAGE_KEYS.BOOKINGS);
       if (rawBookings) {
-        const parsedBookings = JSON.parse(rawBookings) as BookingEvent[];
-        const cleanedBookings = parsedBookings.filter(b => !seededDemoBookingIds.has(b.id));
-        saveToStorage(STORAGE_KEYS.BOOKINGS, cleanedBookings);
+        const parsedBookings = JSON.parse(rawBookings);
+        if (Array.isArray(parsedBookings)) {
+          const cleanedBookings = parsedBookings.filter(
+            (b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string') && !seededDemoBookingIds.has(b.id)
+          );
+          saveToStorage(STORAGE_KEYS.BOOKINGS, cleanedBookings);
+        }
       }
 
       // 3. Remove all seeded synthetic demo invoices while keeping any user-created invoices
@@ -371,9 +390,13 @@ export class AppStorage {
       ]);
       const rawInvoices = localStorage.getItem(STORAGE_KEYS.INVOICES);
       if (rawInvoices) {
-        const parsedInvoices = JSON.parse(rawInvoices) as Invoice[];
-        const cleanedInvoices = parsedInvoices.filter(i => !seededDemoInvoiceIds.has(i.id));
-        saveToStorage(STORAGE_KEYS.INVOICES, cleanedInvoices);
+        const parsedInvoices = JSON.parse(rawInvoices);
+        if (Array.isArray(parsedInvoices)) {
+          const cleanedInvoices = parsedInvoices.filter(
+            (i): i is Invoice => Boolean(i && typeof i === 'object' && typeof i.id === 'string') && !seededDemoInvoiceIds.has(i.id)
+          );
+          saveToStorage(STORAGE_KEYS.INVOICES, cleanedInvoices);
+        }
       }
 
       localStorage.setItem(STORAGE_KEYS.CPH1_ACTUALS_SYNC, '1');
@@ -384,20 +407,35 @@ export class AppStorage {
 
   static getBookings(): BookingEvent[] {
     this.ensureCph1ActualsSynced();
-    const loaded = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS);
+    const { todayStr } = getLiveTodayInfo();
+    const loaded = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS)
+      .filter((b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string'));
     // If user has existing items in localStorage, ensure initial demo records exist and have costing entries
     const existingIds = new Set(loaded.map(b => b.id));
     const missingInitials = INITIAL_BOOKINGS.filter(b => !existingIds.has(b.id));
     let merged = [...loaded, ...missingInitials];
     
     const now = new Date();
-    const { todayStr } = getLiveTodayInfo();
 
     // Ensure financial calculations, payment tracking, and locks are fully populated
-    merged = merged.map(b => {
+    merged = merged.map((b, idx) => {
       const initMatch = INITIAL_BOOKINGS.find(ib => ib.id === b.id);
       const normalizedBranch: 'CPH1' | 'CPH2' = b.branch === 'CPH2' ? 'CPH2' : 'CPH1';
-      let updatedBooking = { ...b, branch: normalizedBranch };
+      const safeEventDate = typeof b.eventDate === 'string' && b.eventDate.trim()
+        ? b.eventDate
+        : (typeof b.bookingDate === 'string' && b.bookingDate.trim() ? b.bookingDate : todayStr);
+      const safeBookingNumber = typeof b.bookingNumber === 'string' && b.bookingNumber.trim()
+        ? b.bookingNumber
+        : `CPH-BK-${idx + 1}`;
+      let updatedBooking: BookingEvent = {
+        ...b,
+        branch: normalizedBranch,
+        bookingNumber: safeBookingNumber,
+        eventDate: safeEventDate,
+        clientName: typeof b.clientName === 'string' && b.clientName.trim() ? b.clientName : 'Guest',
+        hallName: typeof b.hallName === 'string' && b.hallName.trim() ? b.hallName : 'First Floor Big Hall',
+        guestCount: Number(b.guestCount) || 0,
+      };
 
       if (initMatch && initMatch.chefPartyEntries && (!b.chefPartyEntries || b.chefPartyEntries.length === 0)) {
         updatedBooking = {
@@ -797,14 +835,17 @@ export class AppStorage {
         isRead: false,
       }
     ];
-    const loaded = loadFromStorage(STORAGE_KEYS.NOTIFICATIONS, defaults);
+    const loaded = loadFromStorage(STORAGE_KEYS.NOTIFICATIONS, defaults)
+      .filter((n): n is NotificationItem => Boolean(n && typeof n === 'object' && typeof n.id === 'string'))
+      .map(n => ({ ...n, timestamp: typeof n.timestamp === 'string' ? n.timestamp : '' }));
     
     // Automatically guarantee notification exists for:
     // 1. F&B Supervisor: parties whose date has arrived/ended and are awaiting confirmation
     // 2. Executive Chef: parties ended by F&B Supervisor awaiting kitchen quantities
     // 3. Accounts: parties forwarded by Executive Chef awaiting purchasing prices
     try {
-      const rawBookings = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS);
+      const rawBookings = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS)
+        .filter((b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string'));
       const { todayStr } = getLiveTodayInfo();
       let updatedList = [...loaded];
       let hasNew = false;
@@ -990,7 +1031,8 @@ export class AppStorage {
 
   static getInvoices(): Invoice[] {
     this.ensureCph1ActualsSynced();
-    const loaded = loadFromStorage<Invoice[]>(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
+    const loaded = loadFromStorage<Invoice[]>(STORAGE_KEYS.INVOICES, INITIAL_INVOICES)
+      .filter((i): i is Invoice => Boolean(i && typeof i === 'object' && typeof i.id === 'string'));
     const existingIds = new Set(loaded.map(i => i.id));
     const missing = INITIAL_INVOICES.filter(i => !existingIds.has(i.id));
     const merged = (missing.length > 0 ? [...loaded, ...missing] : loaded).map(inv => ({
@@ -1116,10 +1158,11 @@ export class AppStorage {
 
   static getMarketingReports(): MetaAdMonthlyReport[] {
     this.ensureCph1ActualsSynced();
-    const loaded = loadFromStorage<MetaAdMonthlyReport[]>(STORAGE_KEYS.MARKETING_REPORTS, INITIAL_MARKETING_REPORTS);
+    const loaded = loadFromStorage<MetaAdMonthlyReport[]>(STORAGE_KEYS.MARKETING_REPORTS, INITIAL_MARKETING_REPORTS)
+      .filter((r): r is MetaAdMonthlyReport => Boolean(r && typeof r === 'object' && typeof r.monthKey === 'string'));
     const existingKeys = new Set(loaded.map(r => r.monthKey));
     const missing = INITIAL_MARKETING_REPORTS.filter(r => !existingKeys.has(r.monthKey));
-    const merged = [...loaded, ...missing].sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    const merged = [...loaded, ...missing].sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
     saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, merged);
     return merged;
   }
@@ -1134,7 +1177,7 @@ export class AppStorage {
     const updated = exists 
       ? current.map(r => (r.monthKey === report.monthKey || r.id === report.id) ? report : r)
       : [report, ...current];
-    updated.sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    updated.sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
     saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, updated);
   }
 
@@ -1142,15 +1185,24 @@ export class AppStorage {
   // MONTHLY REVENUE GOAL STORAGE
   // =========================================================================
   static getMonthlyRevenueGoal(): number {
-    const val = localStorage.getItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL);
-    if (!val) return 80000;
-    const num = parseFloat(val);
-    return isNaN(num) || num <= 0 ? 80000 : num;
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return 80000;
+      const val = window.localStorage.getItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL);
+      if (!val) return 80000;
+      const num = parseFloat(val);
+      return isNaN(num) || num <= 0 ? 80000 : num;
+    } catch {
+      return 80000;
+    }
   }
 
   static setMonthlyRevenueGoal(goal: number): void {
-    if (goal > 0) {
-      localStorage.setItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL, goal.toString());
+    try {
+      if (goal > 0 && typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL, goal.toString());
+      }
+    } catch (e) {
+      console.error('Failed to save monthly revenue goal', e);
     }
   }
 
@@ -1413,16 +1465,13 @@ export class AppStorage {
   }
 
   static resetToDefault(): void {
-    localStorage.removeItem(STORAGE_KEYS.USERS);
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_USER);
-    localStorage.removeItem(STORAGE_KEYS.HALLS);
-    localStorage.removeItem(STORAGE_KEYS.INGREDIENTS);
-    localStorage.removeItem(STORAGE_KEYS.RECIPES);
-    localStorage.removeItem(STORAGE_KEYS.PACKAGES);
-    localStorage.removeItem(STORAGE_KEYS.BOOKINGS);
-    localStorage.removeItem(STORAGE_KEYS.INVOICES);
-    localStorage.removeItem(STORAGE_KEYS.BACKUPS);
-    localStorage.removeItem(STORAGE_KEYS.AUDIT_LOGS);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        Object.values(STORAGE_KEYS).forEach((key) => window.localStorage.removeItem(key));
+      }
+    } catch (e) {
+      console.error('Failed to reset localStorage', e);
+    }
     window.location.reload();
   }
 }

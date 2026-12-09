@@ -5,16 +5,100 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       (function() {
+        window.__CPH_APP_MOUNTED__ = false;
+
+        function clearBanquetStorage() {
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              var keysToRemove = [];
+              for (var i = 0; i < window.localStorage.length; i++) {
+                var k = window.localStorage.key(i);
+                if (k && (k.indexOf('crystalplazabanquets_') === 0 || k.indexOf('aurabanquets_') === 0)) {
+                  keysToRemove.push(k);
+                }
+              }
+              for (var j = 0; j < keysToRemove.length; j++) {
+                window.localStorage.removeItem(keysToRemove[j]);
+              }
+            }
+          } catch (e) {}
+        }
+
+        function showPreMountFallback(titleText, detailText) {
+          try {
+            if (window.__CPH_APP_MOUNTED__) {
+              var rootMounted = document.getElementById('root');
+              if (rootMounted && rootMounted.children.length > 0) return;
+            }
+            var attach = function() {
+              var root = document.getElementById('root');
+              if (!root || (window.__CPH_APP_MOUNTED__ && root.children.length > 0)) return;
+              root.innerHTML = '';
+
+              var wrap = document.createElement('div');
+              wrap.setAttribute('style', 'min-height:100vh;background:#CFE5DC;display:flex;align-items:center;justify-content:center;padding:24px;font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif;box-sizing:border-box;');
+
+              var card = document.createElement('div');
+              card.setAttribute('style', 'background:#ffffff;border:1px solid #C2D8CE;border-radius:24px;padding:32px;max-width:440px;width:100%;text-align:center;box-shadow:0 20px 50px -12px rgba(20,50,38,0.18);box-sizing:border-box;');
+
+              var badge = document.createElement('div');
+              badge.setAttribute('style', 'width:48px;height:48px;margin:0 auto 14px;border-radius:16px;background:#FEF3C7;color:#92400E;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;');
+              badge.textContent = '!';
+
+              var h = document.createElement('h2');
+              h.setAttribute('style', 'margin:0 0 8px;font-size:18px;font-weight:800;color:#192A24;');
+              h.textContent = titleText || 'Crystal Plaza Banquets';
+
+              var p = document.createElement('p');
+              p.setAttribute('style', 'margin:0 0 18px;font-size:13px;line-height:1.5;color:#4B6359;word-break:break-word;');
+              p.textContent = detailText || 'The application could not initialize cleanly. Reload or reset your local session cache.';
+
+              var btnRow = document.createElement('div');
+              btnRow.setAttribute('style', 'display:flex;flex-direction:column;gap:10px;');
+
+              var reloadBtn = document.createElement('button');
+              reloadBtn.type = 'button';
+              reloadBtn.textContent = 'Reload Application';
+              reloadBtn.setAttribute('style', 'width:100%;padding:11px 16px;border:none;border-radius:12px;background:#236B50;color:#ffffff;font-weight:700;font-size:13px;cursor:pointer;');
+              reloadBtn.onclick = function() { window.location.reload(); };
+
+              var resetBtn = document.createElement('button');
+              resetBtn.type = 'button';
+              resetBtn.textContent = 'Reset Local Session & Reload';
+              resetBtn.setAttribute('style', 'width:100%;padding:10px 16px;border:1px solid #C2D8CE;border-radius:12px;background:#F4F8F6;color:#192A24;font-weight:700;font-size:12px;cursor:pointer;');
+              resetBtn.onclick = function() {
+                clearBanquetStorage();
+                window.location.reload();
+              };
+
+              btnRow.appendChild(reloadBtn);
+              btnRow.appendChild(resetBtn);
+              card.appendChild(badge);
+              card.appendChild(h);
+              card.appendChild(p);
+              card.appendChild(btnRow);
+              wrap.appendChild(card);
+              root.appendChild(wrap);
+            };
+
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', attach, { once: true });
+            } else {
+              attach();
+            }
+          } catch (e) {}
+        }
+
+        window.__CPH_SHOW_FALLBACK__ = showPreMountFallback;
+
         // Intercept Vite HMR WebSocket in AI Studio preview iframe sandbox
-        // In AI Studio, HMR is disabled ("HMR: Disabled. Ignore WebSocket errors.")
-        // Providing a safe mock for vite-hmr prevents connection rejection in @vite/client
         var OriginalWebSocket = window.WebSocket;
         if (OriginalWebSocket) {
           window.WebSocket = function(url, protocols) {
             var isViteHmr = protocols === 'vite-hmr' || (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1);
             if (isViteHmr) {
               return {
-                readyState: 1, // OPEN
+                readyState: 1,
                 OPEN: 1,
                 CLOSED: 3,
                 CLOSING: 2,
@@ -39,6 +123,9 @@
                 onclose: null
               };
             }
+            if (arguments.length < 2 || protocols === undefined) {
+              return new OriginalWebSocket(url);
+            }
             return new OriginalWebSocket(url, protocols);
           };
           window.WebSocket.prototype = OriginalWebSocket.prototype;
@@ -48,13 +135,26 @@
           window.WebSocket.CLOSED = OriginalWebSocket.CLOSED;
         }
 
+        function isHarmlessViteNoise(msg, file, stack) {
+          return (
+            msg.indexOf('vite-hmr') !== -1 ||
+            file.indexOf('@vite/client') !== -1 ||
+            stack.indexOf('@vite/client') !== -1 ||
+            stack.indexOf('createWebSocketModuleRunnerTransport') !== -1
+          );
+        }
+
         window.addEventListener('unhandledrejection', function(event) {
           var reason = event.reason;
           var msg = reason ? (reason.message || String(reason)) : '';
           var stack = reason ? (reason.stack || '') : '';
-          if (msg.indexOf('WebSocket') !== -1 || stack.indexOf('@vite/client') !== -1 || stack.indexOf('createWebSocketModuleRunnerTransport') !== -1) {
+          if (isHarmlessViteNoise(msg, '', stack)) {
             event.preventDefault();
             event.stopImmediatePropagation();
+            return;
+          }
+          if (!window.__CPH_APP_MOUNTED__) {
+            showPreMountFallback('Startup Error', msg || 'Unable to start application.');
           }
         }, true);
 
@@ -62,11 +162,28 @@
           var msg = event.message || '';
           var file = event.filename || '';
           var stack = event.error ? (event.error.stack || '') : '';
-          if (msg.indexOf('WebSocket') !== -1 || file.indexOf('@vite/client') !== -1 || stack.indexOf('createWebSocketModuleRunnerTransport') !== -1) {
+          if (isHarmlessViteNoise(msg, file, stack)) {
             event.preventDefault();
             event.stopImmediatePropagation();
+            return;
+          }
+          if (!window.__CPH_APP_MOUNTED__) {
+            showPreMountFallback('Application Load Issue', msg || 'Failed to load a required script.');
           }
         }, true);
+
+        // Failsafe if script fails to load or stalls silently without mounting React
+        setTimeout(function() {
+          if (!window.__CPH_APP_MOUNTED__) {
+            var root = document.getElementById('root');
+            if (!root || root.children.length === 0) {
+              showPreMountFallback(
+                'Unable to Open Application',
+                'The page took too long to initialize. Please reload or reset your cached session.'
+              );
+            }
+          }
+        }, 7000);
       })();
     </script>
     <title>Crystal Plaza Banquets - Hotel Banquet & Food Costing Suite</title>
@@ -79,7 +196,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
   </head>
-  <body>
+  <body style="background-color:#CFE5DC;color:#192A24;margin:0;">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
