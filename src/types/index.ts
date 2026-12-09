@@ -103,7 +103,8 @@ export interface RoomServiceDish {
     ingredientName: string;
     quantity: number;
     unit: string;
-    subUnitsUsed?: number;       // e.g. 2 chicken bones/pieces
+    subUnitsUsed?: number;
+    unitCostAED?: number;
     costAED: number;
   }[];
   prepLaborCostAED: number;
@@ -117,6 +118,8 @@ export interface RoomServiceDish {
   description?: string;
   dietary?: string[];
   imageUrl?: string;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface RecipeIngredientItem {
@@ -187,8 +190,19 @@ export type CostingWorkflowStatus =
   | 'party_ended_pending_chef'
   | 'chef_draft' 
   | 'forwarded_to_accounts' 
+  | 'hall_only_pending_accounts'
   | 'costed_by_arun' 
   | 'approved';
+
+export interface HallOnlyCostingPayload {
+  bookingHours: number;
+  hallCostPerHour: number;
+  hallDirectCost: number;
+  beverageCostTotal: number;
+  decorAndAVCost: number;
+  staffingCost: number;
+  arunNotes: string;
+}
 
 export interface ChefPartyIngredientEntry {
   id: string;
@@ -420,11 +434,11 @@ export interface NotificationItem {
   timestamp: string;
   title: string;
   message: string;
-  type: 'new_booking' | 'cancellation' | 'chef_finished' | 'accounts_costed' | 'payment_received' | 'hold_expiring' | 'unlock_requested' | 'party_ended_confirm_prompt' | 'chef_action_required' | 'mandatory_settle_balance' | 'upcoming_party_5d_reminder';
+  type: 'new_booking' | 'cancellation' | 'chef_finished' | 'hall_only_accounts_costing' | 'accounts_costed' | 'payment_received' | 'hold_expiring' | 'unlock_requested' | 'party_ended_confirm_prompt' | 'chef_action_required' | 'mandatory_settle_balance' | 'upcoming_party_5d_reminder';
   targetRoles: UserRole[] | 'all';
   bookingId?: string;
   isRead?: boolean;
-  actionRequired?: 'confirm_party_ended' | 'cost_party_chef' | 'cost_party_accounts' | 'settle_balance';
+  actionRequired?: 'confirm_party_ended' | 'cost_party_chef' | 'cost_party_accounts' | 'cost_hall_only_accounts' | 'settle_balance';
 }
 
 export interface EventChecklistItem {

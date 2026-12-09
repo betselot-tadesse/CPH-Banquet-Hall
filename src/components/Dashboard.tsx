@@ -346,25 +346,45 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
   }, [bookings]);
 
-  // Stage 3: Accounts FIFO Queue (Chef-stamped vouchers awaiting Arun's costing & GL posting)
+  // Stage 3: Accounts FIFO Queue (Strictly Chef-finished catered vouchers awaiting Accounts costing, earliest Chef completion first)
   const arunFifoQueue = useMemo(() => {
     return [...bookings]
       .filter(b =>
-        (b.costingStatus === 'forwarded_to_accounts' || 
-         (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun') ||
-         (b.partyEnded && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun' && b.costingStatus !== 'approved')) &&
-        b.hasFoodFromHotel
+        b.status !== 'cancelled' &&
+        b.hasFoodFromHotel &&
+        (b.costingStatus === 'forwarded_to_accounts' || Boolean(b.chefApproved)) &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
       )
       .sort((a, b) => {
-        const timeA = new Date(a.chefApprovedAt || a.eventDate).getTime();
-        const timeB = new Date(b.chefApprovedAt || b.eventDate).getTime();
-        return timeA - timeB; // Earliest chef stamp first: strict FIFO
+        const timeA = new Date(a.chefApprovedAt || a.chefForwardedAt || a.partyEndedAt || a.eventDate).getTime();
+        const timeB = new Date(b.chefApprovedAt || b.chefForwardedAt || b.partyEndedAt || b.eventDate).getTime();
+        return timeA - timeB; // Earliest chef finish first: strict FIFO
       });
   }, [bookings]);
 
-  // Stage 4: Completed GL posted parties (hotel-catered only)
+  // Stage 3b: Completed Hall-Only bookings routed directly to Accounts (skips Chef)
+  const arunHallOnlyQueue = useMemo(() => {
+    return [...bookings]
+      .filter(b =>
+        b.status !== 'cancelled' &&
+        !b.hasFoodFromHotel &&
+        (b.partyEnded || b.costingStatus === 'hall_only_pending_accounts') &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
+      )
+      .sort((a, b) => {
+        const timeA = new Date(a.partyEndedAt || a.eventDate).getTime();
+        const timeB = new Date(b.partyEndedAt || b.eventDate).getTime();
+        return timeA - timeB;
+      });
+  }, [bookings]);
+
+  // Stage 4: Completed GL posted parties (catered & Hall-Only)
   const costedPostingParties = useMemo(() => {
-    return bookings.filter(b => b.hasFoodFromHotel && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated));
+    return bookings.filter(b => b.status !== 'cancelled' && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated));
   }, [bookings]);
 
   // Roles permitted to view Banquet Yearly & Monthly Analysis
@@ -1319,105 +1339,158 @@ export const Dashboard: React.FC<DashboardProps> = ({
           Explicit user request: "and for accounts whenevver there a costing that he had to do it should be on notification and on top of his dashboard"
           ===================================================================== */}
       {currentUser.role === 'accounts_executive' && (
-        arunFifoQueue.length > 0 ? (
-          <section className="bg-gradient-to-r from-purple-900 via-indigo-950 to-[#2A164D] text-white rounded-3xl p-6 sm:p-7 shadow-xl border-2 border-purple-400/40 relative overflow-hidden space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/15">
-              <div className="flex items-start sm:items-center space-x-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 border border-amber-400/30">
-                  <Calculator className="w-6 h-6 text-amber-300" />
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 animate-pulse">
-                      Urgent Action Required
-                    </span>
-                    <span className="text-xs text-purple-200 font-medium">
-                      🔔 Notification active in alert tray
-                    </span>
+        <div className="space-y-4">
+          {arunFifoQueue.length > 0 ? (
+            <section className="bg-gradient-to-r from-purple-900 via-indigo-950 to-[#2A164D] text-white rounded-3xl p-6 sm:p-7 shadow-xl border-2 border-purple-400/40 relative overflow-hidden space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/15">
+                <div className="flex items-start sm:items-center space-x-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0 border border-amber-400/30">
+                    <Calculator className="w-6 h-6 text-amber-300" />
                   </div>
-                  <h2 className="text-lg sm:text-xl font-extrabold text-white mt-1">
-                    {arunFifoQueue.length} Banquet Costing{arunFifoQueue.length > 1 ? 's' : ''} Awaiting Purchase Price Entry
-                  </h2>
-                  <p className="text-xs text-purple-200/90 mt-0.5">
-                    Executive Chef Karim has submitted ingredient usage quantities. Complete costing to finalize food cost % and post journal entries to the GL.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-3 self-start md:self-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenChefUsageModal(arunFifoQueue[0])}
-                  className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-98"
-                >
-                  <Calculator className="w-4 h-4" />
-                  <span>Cost Next in Queue (FIFO #1: {arunFifoQueue[0].clientName})</span>
-                </button>
-              </div>
-            </div>
-
-            {/* List of pending banquet vouchers */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {arunFifoQueue.map((party, idx) => (
-                <div 
-                  key={party.id} 
-                  className="bg-white/10 hover:bg-white/15 transition-all backdrop-blur-md rounded-2xl p-4 border border-white/15 flex flex-col justify-between space-y-3.5"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="px-2 py-0.5 rounded-md bg-purple-400/30 text-purple-200 text-[10px] font-bold">
-                        FIFO Queue #{idx + 1}
-                      </span>
-                      <span className="font-mono text-[11px] text-purple-200 font-semibold">
-                        {party.bookingNumber}
-                      </span>
+                  <div>
+                    <div className="flex items-center space-x-2 text-xs text-purple-200 font-semibold">
+                      <span className="text-amber-300 font-extrabold uppercase tracking-wider">FIFO Queue</span>
+                      <span>&middot;</span>
+                      <span>Chef-Finished Food Costing Only</span>
                     </div>
-
-                    <h3 className="font-bold text-white text-sm sm:text-base leading-snug">
-                      {party.clientName}
-                    </h3>
-
-                    <div className="text-xs text-purple-200/80 space-y-0.5">
-                      <p>{party.eventType} • {party.guestCount} Guests</p>
-                      <p className="text-[11px] text-purple-300/80">Date: {party.eventDate} • {halls.find(h => h.id === party.hallId)?.name || 'Banquet Hall'}</p>
-                    </div>
-
-                    <div className="text-[11px] text-amber-200 bg-amber-950/40 p-2 rounded-xl border border-amber-500/30 flex items-center space-x-2">
-                      <ChefHat className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span>
-                        Chef Karim quantities logged ({party.chefPartyEntries?.length || 'Menu'} items). Awaiting purchase prices.
-                      </span>
-                    </div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white mt-0.5 tabular-nums">
+                      {arunFifoQueue.length} Chef-Finished Costing{arunFifoQueue.length > 1 ? 's' : ''} Awaiting Purchase Price Entry
+                    </h2>
+                    <p className="text-xs text-purple-200/90 mt-0.5">
+                      Ordered strictly first-in first-out by when Executive Chef finished fulfilling ingredients.
+                    </p>
                   </div>
+                </div>
 
+                <div className="flex items-center space-x-3 self-start md:self-auto shrink-0">
                   <button
                     type="button"
-                    onClick={() => onOpenChefUsageModal(party)}
-                    className="w-full py-2.5 rounded-xl bg-white hover:bg-purple-50 text-purple-950 font-extrabold text-xs transition-colors flex items-center justify-center space-x-2 cursor-pointer shadow-sm active:scale-98"
+                    onClick={() => onOpenChefUsageModal(arunFifoQueue[0])}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-xs transition-all shadow-md flex items-center space-x-2 cursor-pointer active:scale-98 whitespace-nowrap"
                   >
-                    <Calculator className="w-3.5 h-3.5" />
-                    <span>Apply Purchase Prices & Finish</span>
+                    <Calculator className="w-4 h-4" />
+                    <span>Cost Next (FIFO #1: {arunFifoQueue[0].clientName})</span>
                   </button>
                 </div>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <div className="bg-white border border-[#E2ECE7] rounded-3xl p-5 shadow-xs flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center font-bold">
-                <CheckCircle2 className="w-5 h-5 text-purple-600" />
               </div>
-              <div>
-                <h3 className="font-extrabold text-[#192A24] text-sm">Accounts Costing Queue: All Caught Up!</h3>
-                <p className="text-xs text-[#5A6F66]">Zero pending kitchen vouchers awaiting purchasing prices. All concluded banquets are fully costed and reconciled.</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {arunFifoQueue.map((party, idx) => (
+                  <div 
+                    key={party.id} 
+                    className="bg-white/10 hover:bg-white/15 transition-all backdrop-blur-md rounded-2xl p-4 border border-white/15 flex flex-col justify-between space-y-3.5"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-bold text-amber-300">
+                          FIFO #{idx + 1} &middot; Chef Finished
+                        </span>
+                        <span className="font-mono text-[11px] text-purple-200 font-semibold">
+                          {party.bookingNumber}
+                        </span>
+                      </div>
+
+                      <h3 className="font-bold text-white text-sm sm:text-base leading-snug">
+                        {party.clientName}
+                      </h3>
+
+                      <div className="text-xs text-purple-200/80 space-y-0.5 tabular-nums">
+                        <p>{party.eventType} &middot; {party.guestCount} Guests</p>
+                        <p className="text-[11px] text-purple-300/80">Date: {party.eventDate} &middot; {halls.find(h => h.id === party.hallId)?.name || 'Banquet Hall'}</p>
+                      </div>
+
+                      <div className="text-[11px] text-amber-200 bg-amber-950/40 p-2 rounded-xl border border-amber-500/30 flex items-center space-x-2">
+                        <ChefHat className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>
+                          Chef fulfilled {party.chefPartyEntries?.length || 'menu'} items. Ready for purchase pricing.
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenChefUsageModal(party)}
+                      className="w-full py-2.5 rounded-xl bg-white hover:bg-purple-50 text-purple-950 font-extrabold text-xs transition-colors flex items-center justify-center space-x-2 cursor-pointer shadow-sm active:scale-98"
+                    >
+                      <Calculator className="w-3.5 h-3.5" />
+                      <span>Apply Purchase Prices &amp; Finish</span>
+                    </button>
+                  </div>
+                ))}
               </div>
+            </section>
+          ) : (
+            <div className="bg-white border border-[#E2ECE7] rounded-3xl p-5 shadow-xs flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center font-bold">
+                  <CheckCircle2 className="w-5 h-5 text-purple-600" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-[#192A24] text-sm">Accounts FIFO Costing Queue: All Caught Up</h3>
+                  <p className="text-xs text-[#5A6F66]">Zero Chef-finished food vouchers waiting in FIFO order.</p>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-purple-700 font-mono tabular-nums">
+                0 FIFO Pending
+              </span>
             </div>
-            <span className="text-xs font-bold text-purple-700 bg-purple-50 px-3 py-1 rounded-full border border-purple-200">
-              0 Pending Costings
-            </span>
-          </div>
-        )
+          )}
+
+          {arunHallOnlyQueue.length > 0 && (
+            <section className="bg-white border border-[#C5E5D5] rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2ECE7]">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center shrink-0 border border-[#C5E5D5]">
+                    <Building className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-bold text-[#236B50] uppercase tracking-wider">
+                      Completed Hall-Only Bookings &middot; Skips Executive Chef
+                    </div>
+                    <h3 className="font-extrabold text-[#192A24] text-sm sm:text-base tabular-nums">
+                      {arunHallOnlyQueue.length} Hall-Only Event{arunHallOnlyQueue.length > 1 ? 's' : ''} Ready for Fixed &amp; Additional Costing
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('costing', { subTab: 'hall_only_costing' })}
+                  className="px-4 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-extrabold text-xs transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  View Hall-Only Tab &rarr;
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {arunHallOnlyQueue.map((party) => (
+                  <div
+                    key={party.id}
+                    className="rounded-2xl border border-[#DCE8E2] bg-[#FAFDFB] p-4 flex flex-col justify-between space-y-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-bold text-[#236B50]">Hall Only &middot; Completed</span>
+                        <span className="font-mono text-[#5A6F66] font-semibold">{party.bookingNumber}</span>
+                      </div>
+                      <h4 className="font-extrabold text-[#192A24] text-sm">{party.clientName}</h4>
+                      <p className="text-xs text-[#5A6F66] tabular-nums">
+                        {party.eventDate} &middot; {party.hallName} &middot; {party.bookingHours || 6} hrs
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenChefUsageModal(party)}
+                      className="w-full py-2.5 min-h-[44px] sm:min-h-0 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white font-extrabold text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer"
+                    >
+                      <Building className="w-3.5 h-3.5" />
+                      <span>Enter Fixed &amp; Additional Costing</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       )}
 
       {/* MARKETING EXECUTIVE (BETSELOT) & GM: META ADS & ROAS ACQUISITION KPI STRIP */}

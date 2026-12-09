@@ -438,13 +438,13 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                         <div className="text-[11px] text-[#5A6F66]">Betselot &middot; Growth Lead</div>
                       </td>
                       <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Growth Dashboard, Meta Ads &amp; ROAS, Inquiries CRM, WhatsApp Guests, Bookings, Vault
+                        Growth Dashboard, Room Service Costing, Meta Ads &amp; ROAS, Inquiries CRM, WhatsApp Guests, Bookings
                       </td>
                       <td className="py-3 px-3 align-top text-[#192A24]">
-                        Import Meta Ads OCR/monthly reports, track ROAS/CPL, manage CRM leads, run WhatsApp room-guest retargeting, export/restore encrypted backups.
+                        Manage Room Service dish ingredients &amp; AED pricing, import Meta Ads OCR/monthly reports, track ROAS/CPL, manage CRM leads, run WhatsApp guest retargeting.
                       </td>
                       <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
-                        Strictly blocked from entering or modifying Chef recipes and kitchen ingredient usage logs.
+                        Cannot modify Chef banquet party ingredient logs or Accounts GL postings.
                       </td>
                     </tr>
                   </tbody>
@@ -470,8 +470,8 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 <div className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-xl p-3 flex items-start space-x-2.5">
                   <Clock className="w-4 h-4 text-[#236B50] shrink-0 mt-0.5" />
                   <div>
-                    <div className="font-bold text-[#192A24]">Hall-Only Isolation</div>
-                    <div className="text-[11px] text-[#5A6F66]">Dry-hire bookings stay strictly within F&amp;B &amp; Accounts without triggering Chef workflows.</div>
+                    <div className="font-bold text-[#192A24]">Hall-Only Direct Routing</div>
+                    <div className="text-[11px] text-[#5A6F66]">Dry-hire halls skip Executive Chef completely and route to Accounts upon completion for Hall Fixed &amp; Additional Costing.</div>
                   </div>
                 </div>
               </div>
@@ -661,12 +661,12 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   <div className="border border-[#D5E5DE] rounded-xl p-4 space-y-2 bg-[#FAFDFB]">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-extrabold text-[#192A24]">Mode B: Hall Only (Dry Hire)</span>
-                      <span className="text-[11px] font-bold text-[#236B50]">Handled by F&amp;B Supervisor Only</span>
+                      <span className="text-[11px] font-bold text-[#236B50]">F&amp;B Completion &rarr; Accounts Direct</span>
                     </div>
                     <ul className="text-[11px] text-[#3D5A4E] space-y-1 leading-relaxed list-disc pl-4">
-                      <li>Zero food revenue or kitchen costing triggers; Chef queue is bypassed cleanly.</li>
-                      <li><strong>Explicit Pricing Breakdown</strong> in payment terms: editable <strong>Original Price (AED)</strong>, editable <strong>Discount (AED)</strong>, and auto-computed <strong>Total Bill (Agreed Price)</strong> = <code className="font-mono">Original &minus; Discount</code>.</li>
-                      <li>Supports Full Hall (1,500 AED default) or partitioned One-Side Hall (1,000 AED default) on First Floor Big Hall &amp; Suite room Hall.</li>
+                      <li>Skips Executive Chef kitchen workflows cleanly; once F&amp;B marks it completed, it routes directly to Accounts.</li>
+                      <li>Accounts enters Banquet Hall Fixed Costing (50 AED/hr) and any Additional Costing (Beverage, Decor/AV, Staffing) to post the GL voucher.</li>
+                      <li>Supports explicit Original Price &minus; Discount billing and Full Hall (1,500 AED) or One-Side Hall (1,000 AED) across both halls.</li>
                     </ul>
                   </div>
                 </div>
@@ -760,9 +760,8 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                       Once F&amp;B confirms a catered party ended, it appears in the Chef&rsquo;s Costing Queue with read-only menu &amp; guest counts (client revenue stays hidden).
                     </p>
                     <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4">
-                      <li><strong>Two Costing Modes</strong>: <em>Party Batch</em> (bulk banquet ingredients) &amp; <em>Item-by-Item</em> (à la carte / room service dish costing).</li>
+                      <li><strong>Two Costing Modes</strong>: <em>Party Batch</em> (bulk banquet supplies) &amp; <em>Item-by-Item</em> (banquet course breakdown).</li>
                       <li><strong>Master Recipe Catalogue</strong>: Built-in BOMs for Menus A&ndash;L scaling theoretical food cost per guest.</li>
-                      <li><strong>Live Stock Deduction</strong>: Deducts actual quantities from raw ingredient stock ledger (<code className="font-mono">KitchenStockMovement</code>).</li>
                       <li><strong>Digital Chef Stamp</strong>: Locks ingredient weights with serial <code className="font-mono">CPH-CHEF-STAMP-*</code> and forwards to Accounts.</li>
                     </ul>
                   </div>

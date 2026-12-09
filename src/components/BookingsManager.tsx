@@ -368,8 +368,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
       partyEnded: shouldEndParty ? true : canEndParty ? target.partyEnded : false,
       partyEndedAt: shouldEndParty ? new Date().toISOString() : canEndParty ? target.partyEndedAt : undefined,
       partyEndedConfirmedBy: shouldEndParty ? currentUser.name : canEndParty ? target.partyEndedConfirmedBy : undefined,
-      costingStatus: (shouldEndParty && target.hasFoodFromHotel) 
-        ? 'party_ended_pending_chef' 
+      costingStatus: shouldEndParty
+        ? (target.hasFoodFromHotel ? 'party_ended_pending_chef' : 'hall_only_pending_accounts')
         : target.costingStatus,
       specialRequests: notes 
         ? `${target.specialRequests ? target.specialRequests + ' | ' : ''}[Settled by ${currentUser.name}: ${paymentMethod} (${newDepositPaid.toFixed(2)} AED) - ${notes}]` 
@@ -2904,7 +2904,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                                   partyEndedConfirmedBy: currentUser.name,
                                   costingStatus: event.hasFoodFromHotel
                                     ? 'party_ended_pending_chef'
-                                    : 'not_started',
+                                    : 'hall_only_pending_accounts',
                                 };
                                 onUpdateBooking(updated);
                               }}
@@ -2912,7 +2912,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                               title={
                                 event.hasFoodFromHotel
                                   ? 'F&B Supervisor confirms party has concluded in full — immediately notifies Executive Chef on their dashboard to log ingredients used'
-                                  : 'F&B Supervisor confirms Hall-Only party has concluded — handled solely by F&B Supervisor (no food costing required)'
+                                  : 'F&B Supervisor confirms Hall-Only party has concluded — routes directly to Accounts for Hall Fixed & Additional Costing'
                               }
                             >
                               <CheckCircle2 className="w-3.5 h-3.5 text-orange-200" />

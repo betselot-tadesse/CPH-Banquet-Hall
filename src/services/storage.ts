@@ -324,6 +324,12 @@ export class AppStorage {
     saveToStorage(STORAGE_KEYS.ROOM_SERVICE_DISHES, updated);
   }
 
+  static deleteRoomServiceDish(dishId: string): void {
+    const current = this.getRoomServiceDishes();
+    const updated = current.filter(d => d.id !== dishId);
+    saveToStorage(STORAGE_KEYS.ROOM_SERVICE_DISHES, updated);
+  }
+
   static getRecipes(): RecipeMenuItem[] {
     return loadFromStorage(STORAGE_KEYS.RECIPES, INITIAL_RECIPES);
   }
@@ -512,9 +518,21 @@ export class AppStorage {
         updatedBooking.finalPaymentConfirmed = true;
       }
 
-      // Hall-Only parties never require kitchen/food costing and are handled solely by F&B Supervisor
-      if (!updatedBooking.hasFoodFromHotel && updatedBooking.costingStatus === 'party_ended_pending_chef') {
-        updatedBooking.costingStatus = 'not_started';
+      // Hall-Only parties skip Chef completely and go directly to Accounts after completion for fixed + additional costing
+      if (!updatedBooking.hasFoodFromHotel) {
+        if (updatedBooking.costingStatus === 'party_ended_pending_chef' || updatedBooking.costingStatus === 'forwarded_to_accounts') {
+          updatedBooking.costingStatus = 'not_started';
+        }
+        if (
+          updatedBooking.status !== 'cancelled' &&
+          updatedBooking.partyEnded &&
+          (!updatedBooking.eventDate || updatedBooking.eventDate <= todayStr) &&
+          !updatedBooking.arunCostedAt &&
+          updatedBooking.costingStatus !== 'costed_by_arun' &&
+          updatedBooking.costingStatus !== 'approved'
+        ) {
+          updatedBooking.costingStatus = 'hall_only_pending_accounts';
+        }
       }
 
       // Auto-lock if chef finished or accounts costed
@@ -550,6 +568,7 @@ export class AppStorage {
         if (
           updatedBooking.costingStatus === 'party_ended_pending_chef' ||
           updatedBooking.costingStatus === 'forwarded_to_accounts' ||
+          updatedBooking.costingStatus === 'hall_only_pending_accounts' ||
           updatedBooking.costingStatus === 'costed_by_arun' ||
           updatedBooking.costingStatus === 'approved'
         ) {
@@ -588,8 +607,19 @@ export class AppStorage {
         ? calculateHallFixedCost(b.bookingHours, b.hallDirectCost, resolvedHallRate)
         : b.hallDirectCost;
 
+      const resolvedCostingStatus =
+        !b.hasFoodFromHotel &&
+        normalizedPartyEnded &&
+        normalizedStatus !== 'cancelled' &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
+          ? 'hall_only_pending_accounts'
+          : b.costingStatus;
+
       const sanitized: BookingEvent = {
         ...b,
+        costingStatus: resolvedCostingStatus,
         hallCostPerHour: b.bookingHours && b.bookingHours > 0 ? resolvedHallRate : b.hallCostPerHour,
         hallDirectCost: resolvedHallDirectCost,
         status: normalizedStatus,
@@ -864,7 +894,9 @@ export class AppStorage {
             id: `notif_confirm_ended_${pb.id}`,
             timestamp: `${pb.eventDate} 22:00`,
             title: `Party Ended? Confirm Conclusion: ${pb.clientName}`,
-            message: `The party date for ${pb.clientName} (${pb.bookingNumber}) on ${pb.eventDate} has concluded. Do you want to confirm the party has ended? Confirming will forward to Executive Chef.`,
+            message: pb.hasFoodFromHotel
+              ? `The party date for ${pb.clientName} (${pb.bookingNumber}) on ${pb.eventDate} has concluded. Do you want to confirm the party has ended? Confirming will forward to Executive Chef.`
+              : `The Hall-Only booking for ${pb.clientName} (${pb.bookingNumber}) on ${pb.eventDate} has concluded. Confirming completion routes directly to Accounts for Hall Fixed & Additional Costing.`,
             type: 'party_ended_confirm_prompt',
             targetRoles: ['fnb_supervisor', 'banquet_manager', 'general_manager'],
             bookingId: pb.id,
@@ -877,11 +909,13 @@ export class AppStorage {
 
       // 2. Executive Chef: parties ended by F&B Supervisor awaiting kitchen usage
       const pendingChefCostings = rawBookings.filter(b => 
-        b.hasFoodFromHotel &&
-        b.partyEnded &&
+        b.status !== 'cancelled' &&
+        b.hasFoodFromHotel && 
+        b.partyEnded && 
         (!b.chefApproved || b.costingStatus === 'party_ended_pending_chef') &&
         b.costingStatus !== 'forwarded_to_accounts' &&
-        b.costingStatus !== 'costed_by_arun'
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
       );
       pendingChefCostings.forEach(pb => {
         const exists = updatedList.some(n => n.bookingId === pb.id && n.type === 'chef_action_required');
@@ -901,24 +935,56 @@ export class AppStorage {
         }
       });
 
-      // 3. Accounts: parties forwarded by Executive Chef awaiting purchasing prices
+      // 3. Accounts FIFO: catered parties finished & forwarded by Executive Chef awaiting purchasing prices
       const pendingAccountsCostings = rawBookings.filter(b => 
-        (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun')) &&
-        b.hasFoodFromHotel
+        b.status !== 'cancelled' &&
+        b.hasFoodFromHotel &&
+        (b.costingStatus === 'forwarded_to_accounts' || Boolean(b.chefApproved)) &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
       );
       pendingAccountsCostings.forEach(pb => {
         const exists = updatedList.some(n => n.bookingId === pb.id && (n.type === 'chef_finished' || n.title.includes('Purchasing Costing') || n.title.includes('Costing Action')));
         if (!exists) {
           updatedList.unshift({
             id: `notif_pending_costing_${pb.id}`,
-            timestamp: pb.chefApprovedAt ? pb.chefApprovedAt.replace('T', ' ').substring(0, 16) : '2026-10-14 11:30',
-            title: `Purchasing Costing Required: ${pb.clientName}`,
-            message: `Executive Chef submitted ingredient quantities for ${pb.clientName} (${pb.bookingNumber}). Awaiting your purchase price costing in your 'Costing Required' tab.`,
+            timestamp: pb.chefApprovedAt ? pb.chefApprovedAt.replace('T', ' ').substring(0, 16) : `${pb.eventDate} 23:10`,
+            title: `FIFO Purchasing Costing Ready: ${pb.clientName}`,
+            message: `Executive Chef finished fulfilling ingredients for ${pb.clientName} (${pb.bookingNumber}). Ready in Accounts FIFO Costing Queue.`,
             type: 'chef_finished',
             targetRoles: ['accounts_executive', 'general_manager'],
             bookingId: pb.id,
             isRead: false,
             actionRequired: 'cost_party_accounts',
+          });
+          hasNew = true;
+        }
+      });
+
+      // 3b. Accounts Hall-Only: completed Hall-Only parties routed directly to Accounts for fixed & additional costing
+      const pendingHallOnlyAccounts = rawBookings.filter(b =>
+        b.status !== 'cancelled' &&
+        !b.hasFoodFromHotel &&
+        b.partyEnded &&
+        (!b.eventDate || b.eventDate <= todayStr) &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved'
+      );
+      pendingHallOnlyAccounts.forEach(pb => {
+        const exists = updatedList.some(n => n.bookingId === pb.id && n.type === 'hall_only_accounts_costing');
+        if (!exists) {
+          updatedList.unshift({
+            id: `notif_hall_only_accounts_${pb.id}`,
+            timestamp: pb.partyEndedAt ? pb.partyEndedAt.replace('T', ' ').substring(0, 16) : `${pb.eventDate} 23:05`,
+            title: `Hall-Only Costing Required: ${pb.clientName}`,
+            message: `Hall-Only booking ${pb.bookingNumber} (${pb.clientName}) completed. Enter Banquet Hall Fixed Costing (50 AED/hr) and any additional costing directly in Accounts.`,
+            type: 'hall_only_accounts_costing',
+            targetRoles: ['accounts_executive', 'general_manager'],
+            bookingId: pb.id,
+            isRead: false,
+            actionRequired: 'cost_hall_only_accounts',
           });
           hasNew = true;
         }

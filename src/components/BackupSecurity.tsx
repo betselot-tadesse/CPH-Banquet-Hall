@@ -1014,7 +1014,22 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
                     <tr key={user.id} className="hover:bg-[#F6FAF8] transition-colors">
                       <td className="py-3 px-4">
                         <div className="flex items-center space-x-2.5">
-                          <img src={user.avatar} alt={user.name} className="w-8 h-8 rounded-full object-cover border border-[#D5E5DE]" />
+                          {user.avatar && user.avatar.trim() ? (
+                            <img src={user.avatar} alt={user.name} className="w-8 h-8 rounded-full object-cover border border-[#D5E5DE]" />
+                          ) : (
+                            <div
+                              className="w-8 h-8 rounded-full bg-[#E8F5EE] text-[#236B50] border border-[#D5E5DE] flex items-center justify-center font-extrabold text-xs shrink-0"
+                              aria-label={user.name}
+                            >
+                              {user.name
+                                .split(' ')
+                                .map(part => part[0])
+                                .filter(Boolean)
+                                .slice(0, 2)
+                                .join('')
+                                .toUpperCase()}
+                            </div>
+                          )}
                           <div>
                             <div className="font-bold text-[#192A24]">{user.name}</div>
                             <div className="text-[11px] text-[#5A6F66]">{user.title}</div>

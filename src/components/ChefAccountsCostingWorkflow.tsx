@@ -37,7 +37,8 @@ import {
   CostingMethod, 
   CostingWorkflowStatus,
   RawIngredient,
-  RecipeMenuItem 
+  RecipeMenuItem,
+  HallOnlyCostingPayload
 } from '../types';
 import { 
   parseExcelFile, 
@@ -48,7 +49,14 @@ import {
   CPH_PURCHASING_MASTER_CATALOG, 
   PurchasingPriceRecord 
 } from '../utils/excelOcrParser';
-import { formatCurrency, formatPercent, calculateHallFixedCost, HALL_FIXED_COST_PER_HOUR } from '../utils/costCalculations';
+import {
+  formatCurrency,
+  formatPercent,
+  calculateHallFixedCost,
+  HALL_FIXED_COST_PER_HOUR,
+  getDefaultHallHoursForTimeSlot,
+  getBookingPaymentSummary,
+} from '../utils/costCalculations';
 import { PostingReportModal } from './PostingReportModal';
 import { downloadElementAsPdf } from '../utils/pdfDownloader';
 
@@ -68,6 +76,7 @@ interface ChefAccountsCostingWorkflowProps {
     chefNotes: string, 
     arunNotes: string
   ) => void;
+  onSaveHallOnlyCosting?: (bookingId: string, payload: HallOnlyCostingPayload) => void;
   onOpenA4Sheet?: (booking: BookingEvent) => void;
 }
 
@@ -79,6 +88,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
   ingredients,
   onClose,
   onSaveCosting,
+  onSaveHallOnlyCosting,
   onOpenA4Sheet,
 }) => {
   // Active perspective: 'chef' or 'accounts'
@@ -97,6 +107,24 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
   const [entries, setEntries] = useState<ChefPartyIngredientEntry[]>([]);
   const [chefNotes, setChefNotes] = useState<string>(booking.chefNotes || '');
   const [arunNotes, setArunNotes] = useState<string>(booking.arunAccountsNotes || '');
+
+  // Hall-Only Fixed & Additional Costing state (used when !booking.hasFoodFromHotel)
+  const [hallOnlyHours, setHallOnlyHours] = useState<number>(
+    booking.bookingHours && booking.bookingHours > 0
+      ? booking.bookingHours
+      : getDefaultHallHoursForTimeSlot(booking.timeSlot)
+  );
+  const [hallOnlyRatePerHour, setHallOnlyRatePerHour] = useState<number>(
+    booking.hallCostPerHour && booking.hallCostPerHour > 0
+      ? booking.hallCostPerHour
+      : HALL_FIXED_COST_PER_HOUR
+  );
+  const [hallOnlyBeverageCost, setHallOnlyBeverageCost] = useState<number>(booking.beverageCostTotal || 0);
+  const [hallOnlyDecorAVCost, setHallOnlyDecorAVCost] = useState<number>(booking.decorAndAVCost || 0);
+  const [hallOnlyStaffingCost, setHallOnlyStaffingCost] = useState<number>(booking.staffingCost || 0);
+  const [hallOnlySavedNotice, setHallOnlySavedNotice] = useState<string | null>(null);
+  const [hallOnlyPostingPreview, setHallOnlyPostingPreview] = useState<BookingEvent | null>(null);
+
   const chefStampRef = useRef<HTMLDivElement>(null);
   const [isDownloadingStampPdf, setIsDownloadingStampPdf] = useState<boolean>(false);
   const [stampPdfNotice, setStampPdfNotice] = useState<string | null>(null);
@@ -204,7 +232,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
       id: `row_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       ingredient: '',
       amountUsed: '',
-      foodItemName: costingMethod === 'item_by_item' ? 'Room Service / Dish' : undefined,
+      foodItemName: costingMethod === 'item_by_item' ? 'Banquet Dish' : undefined,
     };
     setEntries(prev => [...prev, newRow]);
   };
@@ -562,60 +590,381 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
   const currentStatus = booking.costingStatus || 'not_started';
 
   if (!booking.hasFoodFromHotel) {
+    const canCostHallOnly = isAccountsRole || currentUser.role === 'general_manager';
+    const computedHallFixed = parseFloat(((Math.max(0, hallOnlyHours) || 0) * (Math.max(0, hallOnlyRatePerHour) || 0)).toFixed(2));
+    const computedAdditional = parseFloat(
+      ((Math.max(0, hallOnlyBeverageCost) || 0) +
+        (Math.max(0, hallOnlyDecorAVCost) || 0) +
+        (Math.max(0, hallOnlyStaffingCost) || 0)).toFixed(2)
+    );
+    const totalHallOnlyCost = parseFloat((computedHallFixed + computedAdditional).toFixed(2));
+    const hallPaySummary = getBookingPaymentSummary(booking);
+    const hallNetMargin = hallPaySummary.totalBill - totalHallOnlyCost;
+    const isAlreadyCosted =
+      Boolean(booking.arunCostedAt) ||
+      booking.costingStatus === 'costed_by_arun' ||
+      booking.costingStatus === 'approved' ||
+      Boolean(hallOnlyPostingPreview);
+
+    const handleFinalizeHallOnly = () => {
+      if (!canCostHallOnly) return;
+      const safeHours = Math.max(0.5, Number(hallOnlyHours) || 1);
+      const safeRate = Math.max(0, Number(hallOnlyRatePerHour) || HALL_FIXED_COST_PER_HOUR);
+      const safeFixed = parseFloat((safeHours * safeRate).toFixed(2));
+      const safeBev = Math.max(0, Number(hallOnlyBeverageCost) || 0);
+      const safeDecor = Math.max(0, Number(hallOnlyDecorAVCost) || 0);
+      const safeStaff = Math.max(0, Number(hallOnlyStaffingCost) || 0);
+
+      const payload: HallOnlyCostingPayload = {
+        bookingHours: safeHours,
+        hallCostPerHour: safeRate,
+        hallDirectCost: safeFixed,
+        beverageCostTotal: safeBev,
+        decorAndAVCost: safeDecor,
+        staffingCost: safeStaff,
+        arunNotes,
+      };
+
+      const nowIso = new Date().toISOString();
+      const updatedSnapshot: BookingEvent = {
+        ...booking,
+        bookingHours: safeHours,
+        hallCostPerHour: safeRate,
+        hallDirectCost: safeFixed,
+        beverageCostTotal: safeBev,
+        decorAndAVCost: safeDecor,
+        staffingCost: safeStaff,
+        foodCostActualTotal: 0,
+        costingStatus: 'costed_by_arun',
+        arunAccountsNotes: arunNotes,
+        arunCostedAt: nowIso,
+        arunCostedBy: currentUser.name,
+        postingReportGenerated: true,
+        postingReportNumber: booking.postingReportNumber || `CPH-GL-POST-${booking.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`,
+        glPostingDate: booking.glPostingDate || nowIso,
+      };
+
+      if (onSaveHallOnlyCosting) {
+        onSaveHallOnlyCosting(booking.id, payload);
+      }
+      setHallOnlyPostingPreview(updatedSnapshot);
+      setHallOnlySavedNotice('Hall-Only fixed & additional costing saved and posted to General Ledger.');
+    };
+
+    if (!canCostHallOnly) {
+      return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-[#D5E5DE] p-6 sm:p-7 space-y-5">
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#E2ECE7]">
+              <div className="flex items-center space-x-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center border border-[#C5E5D5] shrink-0">
+                  <Building className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-extrabold text-[#192A24] text-lg font-['Plus_Jakarta_Sans']">
+                    Hall-Only Booking — Skips Kitchen Queue
+                  </h2>
+                  <p className="text-xs text-[#5A6F66] mt-0.5 tabular-nums">
+                    {booking.bookingNumber} · {booking.clientName} ({booking.guestCount} Guests)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F4F9F6] border border-[#C5E5D5] text-xs text-[#192A24] space-y-2 leading-relaxed">
+              <p className="font-extrabold text-[#236B50]">
+                Direct F&amp;B Completion &rarr; Accounts Fixed Costing
+              </p>
+              <p className="text-[#3D5A4E]">
+                This party is booked as <strong>Hall Only</strong> without hotel food. Executive Chef ingredient entry is skipped cleanly. Once F&amp;B confirms the hall event completed, it routes directly to Accounts for Banquet Hall Fixed Costing (50 AED/hr) and any additional costs.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {onOpenA4Sheet && (
+                <button
+                  type="button"
+                  onClick={() => onOpenA4Sheet(booking)}
+                  className="px-4 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>View Banquet Sheet</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white font-bold text-xs transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-        <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-[#D5E5DE] p-6 sm:p-7 space-y-5">
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200">
+        <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-3xl max-h-[95dvh] sm:max-h-[92vh] overflow-y-auto shadow-2xl border border-[#D5E5DE] p-4 sm:p-7 space-y-5">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#E2ECE7]">
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-3 min-w-0">
               <div className="w-11 h-11 rounded-2xl bg-[#E8F5EE] text-[#236B50] flex items-center justify-center border border-[#C5E5D5] shrink-0">
                 <Building className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="font-extrabold text-[#192A24] text-lg font-['Plus_Jakarta_Sans']">
-                  Hall-Only Booking — No Costing Required
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-[#236B50] uppercase tracking-wide">
+                  Hall-Only Accounts Costing &middot; Skips Executive Chef
+                </div>
+                <h2 className="font-extrabold text-[#192A24] text-base sm:text-lg font-['Plus_Jakarta_Sans'] truncate">
+                  Banquet Hall Fixed &amp; Additional Costing
                 </h2>
-                <p className="text-xs text-[#5A6F66] mt-0.5">
-                  {booking.bookingNumber} • {booking.clientName} ({booking.guestCount} Guests)
+                <p className="text-xs text-[#5A6F66] mt-0.5 tabular-nums truncate">
+                  {booking.bookingNumber} &middot; {booking.clientName} &middot; {booking.eventDate} &middot; {booking.hallName}
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+              className="text-[#5A6F66] hover:text-[#192A24] p-2 rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer shrink-0"
+              aria-label="Close modal"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#F4F9F6] border border-[#C5E5D5] text-xs text-[#192A24] space-y-2 leading-relaxed">
-            <p className="font-extrabold text-[#236B50]">
-              Handled Exclusively by F&amp;B Supervisor
-            </p>
-            <p className="text-[#3D5A4E]">
-              This party is booked as <strong>Hall Only</strong> without hotel catering. Executive Chef ingredient entry and Accounts food costing are not required. Operational setup, party conclusion, and balance settlement are managed solely by the F&amp;B Supervisor.
-            </p>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            {onOpenA4Sheet && (
+          {hallOnlySavedNotice && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-semibold flex items-center justify-between gap-2">
+              <div className="flex items-center space-x-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{hallOnlySavedNotice}</span>
+              </div>
               <button
                 type="button"
-                onClick={() => onOpenA4Sheet(booking)}
-                className="px-4 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer"
+                onClick={() => setShowPostingReportModal(true)}
+                className="px-3 py-1.5 rounded-lg bg-[#236B50] hover:bg-[#1C5740] text-white font-bold text-[11px] whitespace-nowrap cursor-pointer"
               >
-                <FileText className="w-4 h-4" />
-                <span>View Banquet Sheet</span>
+                Open GL Report
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-5 py-2 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white font-bold text-xs transition-colors cursor-pointer"
-            >
-              Close
-            </button>
+            </div>
+          )}
+
+          {/* 1. Food Costing Status Row */}
+          <div className="p-4 rounded-2xl bg-[#F4F8F6] border border-[#DCE8E2] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#5A6F66]">
+                1. Food Costing
+              </div>
+              <div className="text-sm font-extrabold text-[#192A24] mt-0.5">
+                Hall Only (No Hotel Food Costing)
+              </div>
+              <div className="text-[11px] text-[#5A6F66]">
+                Direct route after F&amp;B Supervisor marked event completed — Executive Chef bypassed.
+              </div>
+            </div>
+            <div className="text-right font-mono font-black text-base text-[#236B50] tabular-nums shrink-0">
+              0.00 AED
+            </div>
           </div>
+
+          {/* 2. Banquet Hall Fixed Costing (50 AED/hr) */}
+          <div className="p-4 rounded-2xl bg-white border border-[#D5E5DE] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5A6F66]">
+                  2. Banquet Hall Fixed Costing (Facility Overhead)
+                </div>
+                <div className="text-xs text-[#3D5A4E] mt-0.5">
+                  Calculated at <strong className="font-mono">{hallOnlyRatePerHour} AED / hour</strong> for booked hall duration.
+                </div>
+              </div>
+              <div className="font-mono font-black text-base text-[#192A24] tabular-nums">
+                {formatCurrency(computedHallFixed)}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#192A24] mb-1">
+                  Hall Booked Hours
+                </label>
+                <input
+                  type="number"
+                  min="0.5"
+                  step="0.5"
+                  value={hallOnlyHours}
+                  onChange={(e) => setHallOnlyHours(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-[#F8FAF9] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#192A24] mb-1">
+                  Facility Cost Rate (AED / hr)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="5"
+                  value={hallOnlyRatePerHour}
+                  onChange={(e) => setHallOnlyRatePerHour(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-[#F8FAF9] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Additional Costing (if any) */}
+          <div className="p-4 rounded-2xl bg-white border border-[#D5E5DE] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5A6F66]">
+                  3. Additional Costing (If Any)
+                </div>
+                <div className="text-xs text-[#3D5A4E] mt-0.5">
+                  Leave at <span className="font-mono">0.00 AED</span> if no extra beverage, decor/AV, or staffing expenses were incurred.
+                </div>
+              </div>
+              <div className="font-mono font-black text-base text-[#192A24] tabular-nums">
+                {formatCurrency(computedAdditional)}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#192A24] mb-1">
+                  Beverage Cost (AED)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={hallOnlyBeverageCost}
+                  onChange={(e) => setHallOnlyBeverageCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-[#F8FAF9] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#192A24] mb-1">
+                  Decor &amp; AV Cost (AED)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={hallOnlyDecorAVCost}
+                  onChange={(e) => setHallOnlyDecorAVCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-[#F8FAF9] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#192A24] mb-1">
+                  Extra Staffing / Setup (AED)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={hallOnlyStaffingCost}
+                  onChange={(e) => setHallOnlyStaffingCost(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full bg-[#F8FAF9] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Summary Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-[#F4F8F6] border border-[#DCE8E2]">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">Client Hall Revenue</div>
+              <div className="text-sm font-black text-[#192A24] font-mono tabular-nums mt-0.5">
+                {formatCurrency(hallPaySummary.totalBill)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">Total Posted Direct Cost</div>
+              <div className="text-sm font-black text-amber-800 font-mono tabular-nums mt-0.5">
+                {formatCurrency(totalHallOnlyCost)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A6F66]">Net Hall Profit</div>
+              <div className={`text-sm font-black font-mono tabular-nums mt-0.5 ${hallNetMargin >= 0 ? 'text-[#236B50]' : 'text-rose-700'}`}>
+                {formatCurrency(hallNetMargin)}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#192A24] mb-1">
+              Accounts Costing Notes (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={arunNotes}
+              onChange={(e) => setArunNotes(e.target.value)}
+              placeholder="e.g. Verified Hall-Only facility duration and setup staffing allocation."
+              className="w-full bg-white border border-[#D5E5DE] rounded-xl p-2.5 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
+            />
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[#E2ECE7]">
+            <div className="flex items-center gap-2">
+              {onOpenA4Sheet && (
+                <button
+                  type="button"
+                  onClick={() => onOpenA4Sheet(booking)}
+                  className="px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Banquet Sheet</span>
+                </button>
+              )}
+              {isAlreadyCosted && (
+                <button
+                  type="button"
+                  onClick={() => setShowPostingReportModal(true)}
+                  className="px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold text-xs flex items-center space-x-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>View GL Report</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={handleFinalizeHallOnly}
+                className="px-5 min-h-[44px] sm:min-h-0 sm:py-2.5 rounded-xl bg-[#236B50] hover:bg-[#1C5740] text-white font-extrabold text-xs shadow-md transition-colors flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isAlreadyCosted ? 'Update & Post Hall-Only GL' : 'Finalize & Post Hall-Only GL'}</span>
+              </button>
+            </div>
+          </div>
+
+          {showPostingReportModal && (
+            <PostingReportModal
+              booking={hallOnlyPostingPreview || booking}
+              currentUser={currentUser}
+              onClose={() => setShowPostingReportModal(false)}
+            />
+          )}
         </div>
       </div>
     );
@@ -1278,7 +1627,7 @@ export const ChefAccountsCostingWorkflow: React.FC<ChefAccountsCostingWorkflowPr
                               list="forwarded-dishes-datalist"
                               value={row.foodItemName || ''}
                               onChange={(e) => handleUpdateChefEntry(idx, 'foodItemName', e.target.value)}
-                              placeholder="e.g. Chicken Biryani / Room Service"
+                              placeholder="e.g. Chicken Biryani / Buffet Course"
                               className={`w-full rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none ${
                                 !isChefRole
                                   ? 'bg-slate-50 text-slate-500 border border-slate-200 cursor-not-allowed'

@@ -115,7 +115,6 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
           Boolean(b.chefApproved);
 
         const accountsDone =
-          !hasFood ||
           b.costingStatus === 'costed_by_arun' ||
           b.costingStatus === 'approved' ||
           Boolean(b.arunCostedAt) ||
@@ -192,7 +191,7 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
           step4Detail = 'Cancelled';
         } else if (!hasFood) {
           step4State = 'na';
-          step4Detail = 'Hall Only · No kitchen items';
+          step4Detail = 'Hall Only · Skips Chef';
         } else if (chefDone) {
           step4State = 'done';
           const count = b.chefPartyEntries?.length || 0;
@@ -208,21 +207,24 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
 
         // Step 5: Purchase Costing & GL Posting (Accounts Executive)
         let step5State: StepState = 'waiting';
-        let step5Detail = 'Waiting for Chef items';
+        let step5Detail = hasFood ? 'Waiting for Chef items' : 'After hall completion (skips Chef)';
         if (isCancelled) {
           step5State = 'cancelled';
           step5Detail = 'Cancelled';
-        } else if (!hasFood) {
-          step5State = 'done';
-          step5Detail = `Hall fixed ${formatCurrency(fin.hallCost)} (${hours}h × 50)`;
         } else if (accountsDone) {
           step5State = 'done';
-          step5Detail = `Costed ${formatCurrency(fin.foodCost)} + Hall ${formatCurrency(fin.hallCost)}`;
-        } else if (chefDone && hasEnded) {
+          step5Detail = !hasFood
+            ? `Hall fixed ${formatCurrency(fin.hallCost)} (${hours}h × 50) + Extras`
+            : `Costed ${formatCurrency(fin.foodCost)} + Hall ${formatCurrency(fin.hallCost)}`;
+        } else if (!hasFood && hasEnded) {
           step5State = 'pending';
-          step5Detail = 'Accounts must enter purchase costing';
+          step5Detail = 'Hall completed · Accounts must put fixed & additional costing';
           pendingRoles.push('accounts');
-        } else if (hasEnded) {
+        } else if (hasFood && chefDone && hasEnded) {
+          step5State = 'pending';
+          step5Detail = 'Chef finished · Accounts must enter FIFO costing';
+          pendingRoles.push('accounts');
+        } else if (hasFood && hasEnded) {
           step5State = 'waiting';
           step5Detail = 'Waiting for Chef quantities';
         }
@@ -256,7 +258,9 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
           bottleneckText = 'Chef must enter kitchen items used';
         } else if (pendingRoles.includes('accounts')) {
           bottleneckOwner = 'Accounts';
-          bottleneckText = 'Accounts must enter purchase costing & GL';
+          bottleneckText = !hasFood
+            ? 'Accounts must enter hall fixed & additional costing'
+            : 'Accounts must enter FIFO purchase costing & GL';
         } else if (pendingRoles.includes('supervisor')) {
           bottleneckOwner = 'Supervisor';
           if (b.isTentative) {

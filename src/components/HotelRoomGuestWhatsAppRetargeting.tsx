@@ -725,11 +725,13 @@ export const HotelRoomGuestWhatsAppRetargeting: React.FC<HotelRoomGuestWhatsAppR
                 }`}
               >
                 <div className="relative h-28 w-full rounded-xl overflow-hidden mb-2.5 bg-slate-100">
-                  <img
-                    src={offer.photoUrl}
-                    alt={offer.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
+                  {offer.photoUrl && offer.photoUrl.trim() ? (
+                    <img
+                      src={offer.photoUrl}
+                      alt={offer.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : null}
                   <div className="absolute top-2 left-2 bg-black/70 backdrop-blur-xs text-white text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">
                     {offer.badge}
                   </div>

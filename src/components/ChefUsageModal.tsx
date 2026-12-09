@@ -8,7 +8,8 @@ import {
   UserProfile, 
   ChefPartyIngredientEntry, 
   CostingMethod, 
-  CostingWorkflowStatus 
+  CostingWorkflowStatus,
+  HallOnlyCostingPayload
 } from '../types';
 
 interface ChefUsageModalProps {
@@ -28,6 +29,7 @@ interface ChefUsageModalProps {
     chefNotes: string, 
     arunNotes: string
   ) => void;
+  onSaveHallOnlyCosting?: (bookingId: string, payload: HallOnlyCostingPayload) => void;
   onOpenA4Sheet?: (booking: BookingEvent) => void;
 }
 
@@ -59,6 +61,7 @@ export const ChefUsageModal: React.FC<ChefUsageModalProps> = ({
   onClose,
   onSave,
   onSaveCosting,
+  onSaveHallOnlyCosting,
   onOpenA4Sheet,
 }) => {
   const handleSaveCosting = (
@@ -97,6 +100,7 @@ export const ChefUsageModal: React.FC<ChefUsageModalProps> = ({
       ingredients={ingredients}
       onClose={onClose}
       onSaveCosting={handleSaveCosting}
+      onSaveHallOnlyCosting={onSaveHallOnlyCosting}
       onOpenA4Sheet={onOpenA4Sheet}
     />
   );

@@ -4,31 +4,16 @@ import {
   ChefHat, 
   Plus, 
   Search, 
-  TrendingUp, 
   AlertCircle, 
   CheckCircle2, 
-  Sliders, 
   Layers, 
-  Info, 
   X, 
   Calculator,
-  ArrowRight,
-  Sparkles,
-  FileSpreadsheet,
   Calendar,
-  Building,
   FileText,
-  DollarSign,
-  PackageCheck,
-  PackageMinus,
   Check,
-  Send,
-  Boxes,
-  RefreshCw,
-  Percent,
-  Flame,
   Clock,
-  Lock
+  Building2
 } from 'lucide-react';
 import { 
   RecipeMenuItem, 
@@ -39,15 +24,22 @@ import {
   ChefPartyIngredientEntry,
   CostingMethod,
   CostingWorkflowStatus,
-  RoomServiceDish
+  HallOnlyCostingPayload
 } from '../types';
-import { computeRecipeDirectCost, formatCurrency, formatPercent } from '../utils/costCalculations';
+import {
+  computeRecipeDirectCost,
+  formatCurrency,
+  formatPercent,
+  calculateHallFixedCost,
+  HALL_FIXED_COST_PER_HOUR,
+  getDefaultHallHoursForTimeSlot,
+  getBookingPaymentSummary,
+} from '../utils/costCalculations';
 import { ChefAccountsCostingWorkflow } from './ChefAccountsCostingWorkflow';
 import { PostingReportModal } from './PostingReportModal';
-import { AppStorage } from '../services/storage';
 
 interface FoodCostingCalculatorProps {
-  initialSubTab?: 'costing_required' | 'party_calculator' | 'room_service_calculator' | 'recipes_catalogue' | 'posting_reports';
+  initialSubTab?: 'costing_required' | 'hall_only_costing' | 'party_calculator' | 'recipes_catalogue' | 'posting_reports';
   recipes: RecipeMenuItem[];
   ingredients: RawIngredient[];
   bookings: BookingEvent[];
@@ -64,6 +56,7 @@ interface FoodCostingCalculatorProps {
     chefNotes: string, 
     arunNotes: string
   ) => void;
+  onSaveHallOnlyCosting?: (bookingId: string, payload: HallOnlyCostingPayload) => void;
   onOpenA4Sheet?: (booking: BookingEvent, initialPage?: 1 | 2 | 3) => void;
 }
 
@@ -77,32 +70,67 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
   onSaveRecipe,
   onSaveChefUsage,
   onSavePartyCosting,
+  onSaveHallOnlyCosting,
   onOpenA4Sheet,
 }) => {
   const isAccounts = currentUser.role === 'accounts_executive';
   const isChef = currentUser.role === 'executive_chef';
 
-  // Parties waiting for Accounts (forwarded by chef)
-  const accountsCostingRequiredParties = bookings.filter(b => 
-    b.hasFoodFromHotel && 
-    (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun'))
-  );
+  // Parties waiting for Accounts in STRICT FIFO order (ONLY bookings where Chef ALREADY finished fulfilling ingredients)
+  const accountsCostingRequiredParties = [...bookings]
+    .filter(b =>
+      b.status !== 'cancelled' &&
+      b.hasFoodFromHotel &&
+      (b.costingStatus === 'forwarded_to_accounts' || Boolean(b.chefApproved)) &&
+      !b.arunCostedAt &&
+      b.costingStatus !== 'costed_by_arun' &&
+      b.costingStatus !== 'approved'
+    )
+    .sort((a, b) => {
+      const tA = new Date(a.chefApprovedAt || a.chefForwardedAt || a.partyEndedAt || a.eventDate).getTime();
+      const tB = new Date(b.chefApprovedAt || b.chefForwardedAt || b.partyEndedAt || b.eventDate).getTime();
+      return tA - tB;
+    });
 
-  // Parties waiting for Chef (party ended confirmed by Francis)
-  const chefCostingRequiredParties = bookings.filter(b => 
-    b.hasFoodFromHotel && 
-    b.partyEnded && 
-    (!b.chefApproved || b.costingStatus === 'party_ended_pending_chef') &&
-    b.costingStatus !== 'forwarded_to_accounts' &&
-    b.costingStatus !== 'costed_by_arun'
-  );
+  // Completed Hall-Only bookings routed directly to Accounts (skips Chef)
+  const hallOnlyPendingParties = [...bookings]
+    .filter(b =>
+      b.status !== 'cancelled' &&
+      !b.hasFoodFromHotel &&
+      (b.partyEnded || b.costingStatus === 'hall_only_pending_accounts') &&
+      !b.arunCostedAt &&
+      b.costingStatus !== 'costed_by_arun' &&
+      b.costingStatus !== 'approved'
+    )
+    .sort((a, b) => {
+      const tA = new Date(a.partyEndedAt || a.eventDate).getTime();
+      const tB = new Date(b.partyEndedAt || b.eventDate).getTime();
+      return tA - tB;
+    });
+
+  // Parties waiting for Chef (party ended confirmed by F&B Supervisor)
+  const chefCostingRequiredParties = [...bookings]
+    .filter(b =>
+      b.status !== 'cancelled' &&
+      b.hasFoodFromHotel &&
+      b.partyEnded &&
+      (!b.chefApproved || b.costingStatus === 'party_ended_pending_chef') &&
+      b.costingStatus !== 'forwarded_to_accounts' &&
+      b.costingStatus !== 'costed_by_arun' &&
+      b.costingStatus !== 'approved'
+    )
+    .sort((a, b) => {
+      const tA = new Date(a.partyEndedAt || a.eventDate).getTime();
+      const tB = new Date(b.partyEndedAt || b.eventDate).getTime();
+      return tA - tB;
+    });
 
   const pendingBadgeCount = isChef 
     ? chefCostingRequiredParties.length 
     : (isAccounts ? accountsCostingRequiredParties.length : chefCostingRequiredParties.length + accountsCostingRequiredParties.length);
 
-  // Primary sub-tabs: 1) Costing Required, 2) Party / Buffet Calculator, 3) Room Service Calculator, 4) Master Recipe Catalogue, 5) GL Posting Reports & Audits
-  const [activeSubTab, setActiveSubTab] = useState<'costing_required' | 'party_calculator' | 'room_service_calculator' | 'recipes_catalogue' | 'posting_reports'>(
+  // Primary sub-tabs: Costing Required (FIFO), Hall-Only Costing (Accounts), Party Calculator, Master Recipes, GL Reports
+  const [activeSubTab, setActiveSubTab] = useState<'costing_required' | 'hall_only_costing' | 'party_calculator' | 'recipes_catalogue' | 'posting_reports'>(
     initialSubTab || ((isAccounts || isChef) ? 'costing_required' : 'party_calculator')
   );
 
@@ -115,7 +143,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
   const [costingModalBooking, setCostingModalBooking] = useState<BookingEvent | null>(null);
   const [selectedPostingReportBooking, setSelectedPostingReportBooking] = useState<BookingEvent | null>(null);
   const costedPostingParties = bookings.filter(
-    b => b.hasFoodFromHotel && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated)
+    b => b.status !== 'cancelled' && (b.costingStatus === 'costed_by_arun' || b.postingReportGenerated)
   );
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -144,39 +172,8 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
   const [newPartyIng, setNewPartyIng] = useState('');
   const [newPartyAmount, setNewPartyAmount] = useState('');
 
-  // ==========================================
-  // STATE FOR 2) ROOM SERVICE FOOD COSTING (Item by Item)
-  // ==========================================
-  const [roomServiceDishes, setRoomServiceDishes] = useState<RoomServiceDish[]>([]);
-  const [selectedDishId, setSelectedDishId] = useState<string>('rs_biryani');
-  const [rsPortionsToCook, setRsPortionsToCook] = useState<number>(1);
-  const [newDishModalOpen, setNewDishModalOpen] = useState<boolean>(false);
-
-  // New Dish Modal state
-  const [newDishName, setNewDishName] = useState('');
-  const [newDishCategory, setNewDishCategory] = useState<RoomServiceDish['category']>('Biryani & Rice');
-  const [newDishSellingPrice, setNewDishSellingPrice] = useState<number>(48.00);
-  const [newDishLabor, setNewDishLabor] = useState<number>(3.50);
-  const [newDishUtility, setNewDishUtility] = useState<number>(0.80);
-  const [newDishIngredients, setNewDishIngredients] = useState<Array<{
-    ingredientId: string;
-    subUnitsUsed: number;
-    unit: string;
-  }>>([
-    { ingredientId: 'ing_1', subUnitsUsed: 2, unit: 'pieces' },
-    { ingredientId: 'ing_3', subUnitsUsed: 0.25, unit: 'kg' },
-    { ingredientId: 'ing_10', subUnitsUsed: 0.04, unit: 'kg' }
-  ]);
-
   // Master Recipe Simulator State
-  const [simulatorRecipeId, setSimulatorRecipeId] = useState<string>(recipes[0]?.id || '');
-  const [simulatorPortions, setSimulatorPortions] = useState<number>(30);
   const [selectedRecipeForDetails, setSelectedRecipeForDetails] = useState<RecipeMenuItem | null>(null);
-
-  // Initial load of room service dishes
-  useEffect(() => {
-    setRoomServiceDishes(AppStorage.getRoomServiceDishes());
-  }, []);
 
   const ingredientsMap = new Map<string, RawIngredient>(ingredients.map(i => [i.id, i]));
 
@@ -235,65 +232,6 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
     setPartyChefEntries(prev => prev.filter(e => e.id !== id));
   };
 
-  // Deduct party batch from Kitchen Inventory
-  const handleDeductPartyBatchFromInventory = () => {
-    let deductedCount = 0;
-    partyChefEntries.forEach(entry => {
-      if (entry.matchedIngId) {
-        const ing = ingredientsMap.get(entry.matchedIngId);
-        if (ing) {
-          const isCarton = entry.amountUsed.toLowerCase().includes('carton') || entry.amountUsed.toLowerCase().includes('sack') || entry.amountUsed.toLowerCase().includes('tin');
-          const perPack = ing.subUnitsPerPackage || 1;
-          const subUnitsToDeduct = isCarton 
-            ? Math.round((parseFloat(entry.amountUsed) || 1) * perPack)
-            : Math.round(parseFloat(entry.amountUsed) || 1);
-
-          AppStorage.deductKitchenStock(
-            ing.id,
-            subUnitsToDeduct,
-            `Party Buffet for ${partyGuests} Guests (Crystal Plaza)`,
-            `${currentUser.name} (${currentUser.role === 'executive_chef' ? 'Chef Karim' : 'Kitchen'})`
-          );
-          deductedCount++;
-        }
-      }
-    });
-
-    setToastMessage({
-      type: 'success',
-      text: `✓ Deducted ${deductedCount} bulk party items from live Kitchen Inventory for ${partyGuests} guests!`
-    });
-  };
-
-  // Room Service calculations
-  const activeDish = roomServiceDishes.find(d => d.id === selectedDishId) || roomServiceDishes[0];
-
-  // Cook / Prepare Room Service Dish & Deduct from Inventory
-  const handleCookRoomServiceDish = (dish: RoomServiceDish, portions: number) => {
-    let detailsSummary: string[] = [];
-
-    dish.ingredients.forEach(ingRow => {
-      const ing = ingredientsMap.get(ingRow.ingredientId);
-      if (ing) {
-        const unitsUsed = (ingRow.subUnitsUsed || ingRow.quantity) * portions;
-        const res = AppStorage.deductKitchenStock(
-          ing.id,
-          unitsUsed,
-          `Room Service: ${portions}x ${dish.name}`,
-          `${currentUser.name} (${currentUser.role === 'executive_chef' ? 'Chef Karim' : 'Chef'})`
-        );
-        if (res.success) {
-          detailsSummary.push(`${unitsUsed} ${ing.subUnitName || 'units'} of ${ing.name}`);
-        }
-      }
-    });
-
-    setToastMessage({
-      type: 'success',
-      text: `✓ Chef Karim Prepared: ${portions}x ${dish.name}! Deducted: ${detailsSummary.join(', ')} from Kitchen Inventory.`
-    });
-  };
-
   // Party Calculator Financials
   const totalPartyIngredientsCost = partyChefEntries.reduce((s, e) => s + e.costAED, 0);
   const totalPartyDirectFoodCost = totalPartyIngredientsCost;
@@ -342,7 +280,9 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-[#5A6F66] mt-0.5">
-            Dedicated separate calculators for <strong>Banquet Parties / Buffets</strong> and <strong>Room Service (Item-by-Item)</strong>.
+            {isAccounts
+              ? 'FIFO purchasing costing queue, Banquet Party calculator, master recipes, and GL posting audits.'
+              : 'Dedicated calculators for Banquet Parties / Buffets, Master Recipes Catalogue, and GL Posting Reports.'}
           </p>
         </div>
 
@@ -357,17 +297,40 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>Costing Required</span>
+            <span>{isAccounts ? 'FIFO Costing (Chef Done)' : 'Costing Required'}</span>
             {pendingBadgeCount > 0 && (
-              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+              <span className={`text-[10px] font-black px-2 py-0.5 rounded-full tabular-nums ${
                 activeSubTab === 'costing_required'
                   ? isChef ? 'bg-amber-950 text-amber-200' : 'bg-white text-purple-900'
                   : isChef ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-purple-100 text-purple-900 border border-purple-300'
-              } animate-pulse`}>
+              }`}>
                 {pendingBadgeCount}
               </span>
             )}
           </button>
+
+          {(isAccounts || currentUser.role === 'general_manager') && (
+            <button
+              onClick={() => setActiveSubTab('hall_only_costing')}
+              className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                activeSubTab === 'hall_only_costing'
+                  ? 'bg-[#236B50] text-white shadow-xs'
+                  : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Hall-Only Costing</span>
+              {hallOnlyPendingParties.length > 0 && (
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full tabular-nums ${
+                  activeSubTab === 'hall_only_costing'
+                    ? 'bg-white text-[#192A24]'
+                    : 'bg-teal-100 text-teal-900 border border-teal-300'
+                }`}>
+                  {hallOnlyPendingParties.length}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setActiveSubTab('party_calculator')}
@@ -379,18 +342,6 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
           >
             <Calendar className="w-3.5 h-3.5" />
             <span>Party &amp; Buffet</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('room_service_calculator')}
-            className={`px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-extrabold transition-all flex items-center space-x-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-              activeSubTab === 'room_service_calculator'
-                ? 'bg-[#236B50] text-white shadow-xs'
-                : 'text-[#3D5A4E] hover:bg-[#F6FAF8]'
-            }`}
-          >
-            <ChefHat className="w-3.5 h-3.5" />
-            <span>Room Service</span>
           </button>
 
           <button
@@ -452,18 +403,29 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
               <div className="space-y-1">
                 <div className="flex items-center space-x-2">
                   <span className="text-[10px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 px-2.5 py-0.5 rounded-full">
-                    Accounts Costing Required
+                    Accounts FIFO Costing Queue
                   </span>
                   <span className="text-sm font-extrabold text-white">
-                    Chef-Stamped Vouchers Forwarded from Chef Karim
+                    Chef-Finished Food Parties Only (FIFO Order)
                   </span>
                 </div>
                 <p className="text-xs text-purple-200 max-w-2xl">
-                  Chef Karim has entered the actual ingredient quantities and issued official vouchers. As Accounts Executive (Arun Kumar), enter purchasing prices for all line items to finalize food cost % and post journal entries to the GL.
+                  Only catered bookings where Executive Chef has already finished fulfilling ingredients appear here, ordered strictly first-in first-out by Chef completion timestamp. Completed Hall-Only events bypass Chef and go directly to the <strong>Hall-Only Costing</strong> tab.
                 </p>
               </div>
-              <div className="text-xs font-black px-3 py-1.5 rounded-xl bg-purple-400/30 text-purple-200 border border-purple-300/30 shrink-0">
-                {accountsCostingRequiredParties.length} Vouchers Awaiting Costing
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs font-black px-3 py-1.5 rounded-xl bg-purple-400/30 text-purple-200 border border-purple-300/30 tabular-nums">
+                  {accountsCostingRequiredParties.length} FIFO Ready
+                </span>
+                {hallOnlyPendingParties.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('hall_only_costing')}
+                    className="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-teal-400 text-teal-950 hover:bg-teal-300 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                  >
+                    {hallOnlyPendingParties.length} Hall-Only Waiting &rarr;
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -639,12 +601,16 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                               <span className="font-mono">{party.eventDate}</span>
                             </div>
                             <div className="flex items-center justify-between font-bold">
-                              <span>Chef Stamp Ref:</span>
-                              <span className="font-mono text-purple-900">{party.chefStampSerial || 'CPH-STAMP-OK'}</span>
+                              <span>Chef Finished (FIFO):</span>
+                              <span className="font-mono text-purple-900">
+                                {(party.chefApprovedAt || party.chefForwardedAt)
+                                  ? new Date(party.chefApprovedAt || party.chefForwardedAt || '').toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                                  : party.eventDate}
+                              </span>
                             </div>
                             <div className="pt-1 border-t border-purple-200/60 flex items-center justify-between text-[11px] text-purple-900">
-                              <span>Forwarded By:</span>
-                              <span className="font-bold">{party.chefApprovedBy || 'Chef Karim Zayani'}</span>
+                              <span>Chef Stamp Ref:</span>
+                              <span className="font-mono font-bold">{party.chefStampSerial || 'CPH-STAMP-OK'}</span>
                             </div>
                           </div>
 
@@ -652,8 +618,8 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                             <span>
                               {enteredCount > 0 
-                                ? `${enteredCount} items entered by Chef. Incomplete prices will be highlighted in red.` 
-                                : 'Awaiting purchasing unit prices entry.'}
+                                ? `${enteredCount} items fulfilled by Chef. Enter purchasing prices to post GL.` 
+                                : 'Chef finished & forwarded. Awaiting purchasing unit prices.'}
                             </span>
                           </div>
                         </div>
@@ -689,6 +655,130 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
       )}
 
       {/* =========================================================
+          TAB 0B: COMPLETED HALL-ONLY PARTIES FOR ACCOUNTS
+          ========================================================= */}
+      {activeSubTab === 'hall_only_costing' && (isAccounts || currentUser.role === 'general_manager') && (
+        <div className="space-y-6">
+          <div className="bg-gradient-to-r from-[#1D5440] via-[#236B50] to-[#174635] text-white rounded-3xl p-5 sm:p-6 shadow-md border border-emerald-700/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center space-x-2 text-[11px] font-bold text-emerald-200 uppercase tracking-wider">
+                <span>Direct Accounts Route &middot; Skips Executive Chef</span>
+              </div>
+              <h2 className="text-base sm:text-lg font-extrabold text-white">
+                Completed Hall-Only Bookings — Fixed &amp; Additional Costing
+              </h2>
+              <p className="text-xs text-emerald-100 max-w-2xl">
+                Hall-Only bookings bypass the Executive Chef completely. Once F&amp;B marks a Hall-Only party completed, it arrives directly here so Accounts can verify Banquet Hall Fixed Costing (50 AED/hr) and enter any additional costs (Beverage, Decor/AV, Staffing).
+              </p>
+            </div>
+            <div className="text-xs font-black px-3.5 py-2 rounded-xl bg-white/15 text-white border border-white/20 shrink-0 tabular-nums">
+              {hallOnlyPendingParties.length} Hall-Only Pending
+            </div>
+          </div>
+
+          {hallOnlyPendingParties.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-[#D5E5DE] p-8 text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 text-[#236B50] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <h4 className="text-sm font-extrabold text-[#192A24]">
+                No Pending Hall-Only Costings
+              </h4>
+              <p className="text-xs text-[#5A6F66] max-w-md mx-auto">
+                When F&amp;B Supervisor marks a completed Hall-Only booking as ended, it appears right here immediately for Hall Fixed Costing (50 AED/hr) and additional cost entry.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {hallOnlyPendingParties.map((party) => {
+                const hours =
+                  party.bookingHours && party.bookingHours > 0
+                    ? party.bookingHours
+                    : getDefaultHallHoursForTimeSlot(party.timeSlot);
+                const rate =
+                  party.hallCostPerHour && party.hallCostPerHour > 0
+                    ? party.hallCostPerHour
+                    : HALL_FIXED_COST_PER_HOUR;
+                const estFixed = calculateHallFixedCost(hours, party.hallDirectCost, rate);
+                const estAdditional =
+                  (party.beverageCostTotal || 0) +
+                  (party.decorAndAVCost || 0) +
+                  (party.staffingCost || 0);
+                const paySummary = getBookingPaymentSummary(party);
+
+                return (
+                  <div
+                    key={party.id}
+                    className="bg-white rounded-3xl border border-[#C5E5D5] p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#236B50]">
+                          Hall Only &middot; Completed
+                        </span>
+                        <span className="font-mono font-bold text-[#5A6F66]">
+                          {party.bookingNumber}
+                        </span>
+                      </div>
+
+                      <div>
+                        <h4 className="text-base font-extrabold text-[#192A24] leading-tight">
+                          {party.clientName}
+                        </h4>
+                        <p className="text-xs text-[#5A6F66] mt-0.5 tabular-nums">
+                          {party.eventType} &middot; <strong className="text-[#192A24]">{party.guestCount} Guests</strong> &middot; {party.hallName}
+                        </p>
+                      </div>
+
+                      <div className="bg-[#F4F8F6] rounded-2xl p-3 border border-[#DCE8E2] text-xs text-[#192A24] space-y-1 tabular-nums">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#5A6F66]">Food Costing:</span>
+                          <span className="font-bold text-[#236B50]">Hall Only (No Chef)</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#5A6F66]">Hall Fixed ({hours}h &times; {rate}):</span>
+                          <span className="font-mono font-bold">{formatCurrency(estFixed)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[#5A6F66]">Additional Costs:</span>
+                          <span className="font-mono font-bold">{formatCurrency(estAdditional)}</span>
+                        </div>
+                        <div className="pt-1 border-t border-[#DCE8E2] flex items-center justify-between font-bold">
+                          <span>Client Bill:</span>
+                          <span className="font-mono">{formatCurrency(paySummary.totalBill)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-[#E2ECE7]">
+                      <button
+                        type="button"
+                        onClick={() => setCostingModalBooking(party)}
+                        className="w-full py-3 sm:py-2.5 min-h-[44px] bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      >
+                        <Building2 className="w-4 h-4" />
+                        <span>Enter Hall Fixed &amp; Additional Costing</span>
+                      </button>
+                      {onOpenA4Sheet && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenA4Sheet(party, 3)}
+                          className="w-full py-2 min-h-[40px] sm:min-h-0 text-[11px] font-bold text-[#236B50] hover:underline flex items-center justify-center space-x-1 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>View Banquet Sheet</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =========================================================
           CALCULATOR 1: PARTY & BUFFET FOOD COSTING CALCULATOR
           ========================================================= */}
       {activeSubTab === 'party_calculator' && (
@@ -705,17 +795,6 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
               <p className="text-xs text-emerald-800 max-w-2xl">
                 Chef Karim enters the total supplies opened for the party (e.g. 1 carton of chicken, 6 kg basmati rice, 1 tin cooking oil) rather than calculating single dishes. Arun Kumar reviews and verifies the purchasing prices.
               </p>
-            </div>
-
-            <div className="flex items-center space-x-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleDeductPartyBatchFromInventory}
-                className="px-4 py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-md transition-all cursor-pointer flex items-center space-x-1.5"
-              >
-                <PackageMinus className="w-4 h-4" />
-                <span>Deduct Party Usage from Kitchen Stock</span>
-              </button>
             </div>
           </div>
 
@@ -869,7 +948,6 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                   <tr>
                     <th className="py-2.5 px-3">Logged Ingredient</th>
                     <th className="py-2.5 px-3">Chef Amount Used</th>
-                    <th className="py-2.5 px-3">Inventory Link & Packaging</th>
                     <th className="py-2.5 px-3">Purchasing Cost (Arun)</th>
                     <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
@@ -880,19 +958,10 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                       <td className="py-2.5 px-3 font-bold text-[#192A24]">
                         {entry.ingredient}
                       </td>
-                      <td className="py-2.5 px-3 font-mono font-extrabold text-emerald-800">
+                      <td className="py-2.5 px-3 font-mono tabular-nums font-extrabold text-emerald-800">
                         {entry.amountUsed}
                       </td>
-                      <td className="py-2.5 px-3 text-[#5A6F66]">
-                        {entry.matchedIngId ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
-                            ✓ Linked to Kitchen Stock
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-500">Freeform Entry</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[#192A24]">
+                      <td className="py-2.5 px-3 font-mono tabular-nums font-bold text-[#192A24]">
                         {entry.costAED.toFixed(2)} AED
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -900,12 +969,13 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                           <button
                             type="button"
                             onClick={() => handleRemovePartyRow(entry.id)}
-                            className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            aria-label={`Remove ${entry.ingredient}`}
                           >
                             <X className="w-4 h-4" />
                           </button>
                         ) : (
-                          <span className="text-slate-300 text-[11px]" title="Only Executive Chef can alter ingredients">🔒 Locked</span>
+                          <span className="text-slate-400 text-[11px]" title="Only Executive Chef can alter ingredients">🔒 Locked</span>
                         )}
                       </td>
                     </tr>
@@ -914,248 +984,16 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
               </table>
             </div>
 
-            {/* Bottom Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#E2ECE7]">
-              <div className="text-xs text-[#5A6F66]">
-                Food Costing (Ingredients Only) for {partyGuests} guests: <strong>{formatCurrency(totalPartyIngredientsCost)}</strong>
+            {/* Bottom Summary */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[#E2ECE7]">
+              <div className="text-xs text-[#5A6F66] font-mono tabular-nums">
+                Food Costing (Ingredients Only) for {partyGuests} guests: <strong className="text-[#192A24]">{formatCurrency(totalPartyIngredientsCost)}</strong>
               </div>
-
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={handleDeductPartyBatchFromInventory}
-                  className="px-4 py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-sm transition-all cursor-pointer flex items-center space-x-1.5"
-                >
-                  <PackageMinus className="w-4 h-4" />
-                  <span>Deduct Ingredients from Kitchen Inventory</span>
-                </button>
+              <div className="text-[11px] font-semibold text-[#5A6F66] tabular-nums">
+                {partyChefEntries.length} items logged &middot; Cost per guest: <strong className="text-[#236B50] font-mono">{formatCurrency(partyFoodCostPerGuest)}</strong>
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          CALCULATOR 2: ROOM SERVICE FOOD COSTING (Item by Item)
-          ========================================================= */}
-      {activeSubTab === 'room_service_calculator' && (
-        <div className="space-y-6">
-          {/* Top Banner */}
-          <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-white rounded-3xl p-5 border border-amber-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center space-x-2">
-                <span className="text-[11px] font-black uppercase tracking-wider bg-amber-700 text-white px-2.5 py-0.5 rounded-full">
-                  Room Service Costing Method
-                </span>
-                <span className="text-sm font-extrabold text-amber-950">Item-by-Item Single Dish Calculation</span>
-              </div>
-              <p className="text-xs text-amber-900 max-w-2xl">
-                Calculates precise ingredient quantities for individual dishes (e.g. <strong>Chicken Biryani: 2 chicken pieces/bones</strong> from the carton of 26, <strong>Chicken Noodles: 1 chicken piece</strong>, Club Sandwich, etc.).
-              </p>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              {isChefRole ? (
-                <button
-                  type="button"
-                  onClick={() => setNewDishModalOpen(true)}
-                  className="px-4 py-2 bg-[#236B50] hover:bg-[#1C5740] text-white rounded-xl text-xs font-extrabold shadow-sm transition-all cursor-pointer flex items-center space-x-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>+ Create Room Service Dish</span>
-                </button>
-              ) : (
-                <div className="px-3.5 py-2 bg-amber-50 text-amber-900 rounded-xl text-xs font-extrabold border border-amber-200 flex items-center space-x-1.5 shadow-2xs">
-                  <Lock className="w-3.5 h-3.5 text-amber-800" />
-                  <span>Chef Exclusive Dish Creation</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Dish Selector Tabs */}
-          <div className="flex items-center space-x-2 overflow-x-auto pb-2">
-            {roomServiceDishes.map(dish => (
-              <button
-                key={dish.id}
-                onClick={() => setSelectedDishId(dish.id)}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap flex items-center space-x-2 ${
-                  selectedDishId === dish.id
-                    ? 'bg-[#236B50] text-white shadow-sm'
-                    : 'bg-white hover:bg-[#F6FAF8] text-[#3D5A4E] border border-[#D5E5DE]'
-                }`}
-              >
-                <UtensilsCrossed className="w-3.5 h-3.5" />
-                <span>{dish.name}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/10 font-mono">
-                  {formatCurrency(dish.sellingPriceAED)}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* Active Dish Detail Card */}
-          {activeDish && (
-            <div className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-sm space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#E2ECE7]">
-                <div className="flex items-center space-x-3.5">
-                  {activeDish.imageUrl && (
-                    <img
-                      src={activeDish.imageUrl}
-                      alt={activeDish.name}
-                      className="w-16 h-16 rounded-2xl object-cover border border-[#D5E5DE] shadow-xs"
-                    />
-                  )}
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h2 className="font-extrabold text-lg text-[#192A24]">{activeDish.name}</h2>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        {activeDish.category}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#5A6F66] mt-0.5 max-w-xl">{activeDish.description}</p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-end md:self-center">
-                  <div className="flex items-center space-x-2 bg-[#F8FAF9] px-3 py-2 rounded-2xl border border-[#D5E5DE] min-h-[44px]">
-                    <span className="text-xs font-bold text-[#192A24]">Portions:</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={rsPortionsToCook}
-                      onChange={(e) => setRsPortionsToCook(parseInt(e.target.value) || 1)}
-                      className="w-16 bg-white border border-[#D5E5DE] rounded-xl px-2.5 py-1.5 text-xs font-black text-center text-[#192A24]"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCookRoomServiceDish(activeDish, rsPortionsToCook)}
-                    className="flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] bg-emerald-700 hover:bg-emerald-800 active:scale-98 text-white rounded-xl text-xs font-extrabold shadow-md transition-all cursor-pointer flex items-center justify-center space-x-1.5"
-                  >
-                    <Flame className="w-4 h-4" />
-                    <span>Cook {rsPortionsToCook}x &amp; Deduct Stock</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Financial Metrics for this Single Dish */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <div className="p-4 bg-[#F8FAF9] rounded-2xl border border-[#E2ECE7]">
-                  <div className="text-[10px] font-bold text-[#5A6F66] uppercase">Direct Food Cost</div>
-                  <div className="text-xl font-black text-[#192A24] mt-1 font-mono">
-                    {formatCurrency(activeDish.ingredients.reduce((s, i) => s + i.costAED, 0))}
-                  </div>
-                  <div className="text-[10px] text-[#5A6F66] mt-0.5">Ingredients subtotal</div>
-                </div>
-
-                <div className="p-4 bg-[#F8FAF9] rounded-2xl border border-[#E2ECE7]">
-                  <div className="text-[10px] font-bold text-[#5A6F66] uppercase">Total Portion Cost</div>
-                  <div className="text-xl font-black text-[#236B50] mt-1 font-mono">
-                    {formatCurrency(activeDish.totalDishCostAED)}
-                  </div>
-                  <div className="text-[10px] text-[#5A6F66] mt-0.5">Includes labor & utilities</div>
-                </div>
-
-                <div className="p-4 bg-[#F8FAF9] rounded-2xl border border-[#E2ECE7]">
-                  <div className="text-[10px] font-bold text-[#5A6F66] uppercase">Selling Price</div>
-                  <div className="text-xl font-black text-emerald-800 mt-1 font-mono">
-                    {formatCurrency(activeDish.sellingPriceAED)}
-                  </div>
-                  <div className="text-[10px] text-emerald-700 font-bold mt-0.5">Room Service Guest Menu</div>
-                </div>
-
-                <div className="p-4 bg-[#EBF5F0] rounded-2xl border border-[#B8DFC9]">
-                  <div className="text-[10px] font-bold text-[#236B50] uppercase">Food Cost % & Profit</div>
-                  <div className="text-xl font-black text-[#236B50] mt-1 font-mono">
-                    {activeDish.actualFoodCostPercent.toFixed(1)}% ({formatCurrency(activeDish.grossMarginAED)} Profit)
-                  </div>
-                  <div className="text-[10px] text-[#236B50] font-bold mt-0.5">
-                    {activeDish.marginPercent.toFixed(1)}% Gross Margin
-                  </div>
-                </div>
-              </div>
-
-              {/* Ingredient by Ingredient Breakdown Table */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#192A24] uppercase tracking-wider flex items-center space-x-1.5">
-                    <Boxes className="w-4 h-4 text-[#236B50]" />
-                    <span>Ingredient Breakdown for 1 Portion (Connected to Live Kitchen Cartons)</span>
-                  </h4>
-                  <span className="text-[11px] text-[#5A6F66]">
-                    Arun's Unit Purchasing Price Applied
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto rounded-2xl border border-[#D5E5DE]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F8FAF9] text-[#5A6F66] font-bold text-[10px] uppercase">
-                      <tr>
-                        <th className="py-2.5 px-3">Ingredient</th>
-                        <th className="py-2.5 px-3">Portion Quantity</th>
-                        <th className="py-2.5 px-3">Packaging Carton Equivalent</th>
-                        <th className="py-2.5 px-3">Unit Purchase Price</th>
-                        <th className="py-2.5 px-3">Calculated Cost</th>
-                        <th className="py-2.5 px-3">Kitchen Stock Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2ECE7]">
-                      {activeDish.ingredients.map((ingRow, idx) => {
-                        const raw = ingredientsMap.get(ingRow.ingredientId);
-                        const perPack = raw?.subUnitsPerPackage || 1;
-                        const subUnitsUsed = ingRow.subUnitsUsed || ingRow.quantity;
-                        const packFraction = (subUnitsUsed / perPack).toFixed(3);
-
-                        return (
-                          <tr key={idx} className="hover:bg-[#F6FAF8] transition-colors">
-                            <td className="py-2.5 px-3 font-bold text-[#192A24]">
-                              {ingRow.ingredientName}
-                              <span className="text-[10px] text-[#5A6F66] block">
-                                {raw?.name || 'Stock item'}
-                              </span>
-                            </td>
-
-                            <td className="py-2.5 px-3 font-mono font-extrabold text-emerald-900">
-                              {subUnitsUsed} {ingRow.unit}
-                            </td>
-
-                            <td className="py-2.5 px-3 text-[#5A6F66] font-mono text-[11px]">
-                              {packFraction} {raw?.packagingUnit || 'Carton'} (1 {raw?.packagingUnit || 'Carton'} = {perPack} {ingRow.unit})
-                            </td>
-
-                            <td className="py-2.5 px-3 font-mono">
-                              {raw?.subUnitCostAED ? `${raw.subUnitCostAED.toFixed(2)} AED / ${ingRow.unit}` : 'Standard wholesale'}
-                            </td>
-
-                            <td className="py-2.5 px-3 font-mono font-bold text-[#192A24]">
-                              {ingRow.costAED.toFixed(2)} AED
-                            </td>
-
-                            <td className="py-2.5 px-3">
-                              {raw ? (
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  (raw.stockSubUnits || 0) <= (raw.reorderSubUnits || 0)
-                                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                    : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                }`}>
-                                  {raw.stockSubUnits} {raw.subUnitName} in stock
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-slate-400">Available</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -1264,186 +1102,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
         </div>
       )}
 
-      {/* New Room Service Dish Modal */}
-      {newDishModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-[#D5E5DE] space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2ECE7]">
-              <div>
-                <h3 className="font-extrabold text-base text-[#192A24]">Create New Room Service Dish</h3>
-                <p className="text-xs text-[#5A6F66]">Add dish ingredients and calculate selling price and margins.</p>
-              </div>
-              <button
-                onClick={() => setNewDishModalOpen(false)}
-                className="p-1 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-[#192A24] mb-1">Dish Name *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Butter Chicken with Naan"
-                  value={newDishName}
-                  onChange={(e) => setNewDishName(e.target.value)}
-                  className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-[#192A24] mb-1">Category</label>
-                  <select
-                    value={newDishCategory}
-                    onChange={(e) => setNewDishCategory(e.target.value as RoomServiceDish['category'])}
-                    className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                  >
-                    <option value="Room Service Mains">Room Service Mains</option>
-                    <option value="Appetizers & Snacks">Appetizers & Snacks</option>
-                    <option value="Biryani & Rice">Biryani & Rice</option>
-                    <option value="Sandwiches & Burgers">Sandwiches & Burgers</option>
-                    <option value="Desserts & Beverages">Desserts & Beverages</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-[#192A24] mb-1">Selling Price (AED)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.5"
-                    value={newDishSellingPrice}
-                    onChange={(e) => setNewDishSellingPrice(parseFloat(e.target.value) || 45)}
-                    className="w-full bg-[#F6FAF8] border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-emerald-800 focus:outline-none focus:border-[#236B50]"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
-                <span className="font-bold text-[#192A24] block mb-2">Ingredients Configuration</span>
-                <div className="space-y-2">
-                  {newDishIngredients.map((row, idx) => {
-                    const raw = ingredientsMap.get(row.ingredientId);
-                    return (
-                      <div key={idx} className="flex items-center space-x-2">
-                        <select
-                          value={row.ingredientId}
-                          onChange={(e) => {
-                            const newId = e.target.value;
-                            const ing = ingredientsMap.get(newId);
-                            setNewDishIngredients(prev => {
-                              const copy = [...prev];
-                              copy[idx] = { ...copy[idx], ingredientId: newId, unit: ing?.subUnitName || 'kg' };
-                              return copy;
-                            });
-                          }}
-                          className="flex-1 bg-white border border-[#D5E5DE] rounded-xl px-2.5 py-1.5 text-xs text-[#192A24]"
-                        >
-                          {ingredients.map(ing => (
-                            <option key={ing.id} value={ing.id}>{ing.name}</option>
-                          ))}
-                        </select>
-
-                        <input
-                          type="number"
-                          step="0.1"
-                          min="0.01"
-                          value={row.subUnitsUsed}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value) || 0;
-                            setNewDishIngredients(prev => {
-                              const copy = [...prev];
-                              copy[idx] = { ...copy[idx], subUnitsUsed: val };
-                              return copy;
-                            });
-                          }}
-                          className="w-20 bg-white border border-[#D5E5DE] rounded-xl px-2 py-1.5 text-xs font-mono text-center text-[#192A24]"
-                        />
-                        <span className="text-[11px] text-[#5A6F66] w-14 truncate">{raw?.subUnitName || 'units'}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex justify-end space-x-2 pt-2 border-t border-[#E2ECE7]">
-                <button
-                  type="button"
-                  onClick={() => setNewDishModalOpen(false)}
-                  className="px-4 py-2 bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] rounded-xl font-bold transition-all cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isChefRole) {
-                      setToastMessage({
-                        type: 'warning',
-                        text: '🔒 Access Denied: Only Executive Chef Karim Zayani can enter dish recipes and ingredients.'
-                      });
-                      return;
-                    }
-                    if (!newDishName.trim()) return;
-                    const calculatedIngredients = newDishIngredients.map(r => {
-                      const ing = ingredientsMap.get(r.ingredientId);
-                      const unitCost = ing?.subUnitCostAED || 5.00;
-                      return {
-                        ingredientId: r.ingredientId,
-                        ingredientName: ing?.name || 'Ingredient',
-                        quantity: r.subUnitsUsed,
-                        unit: r.unit,
-                        subUnitsUsed: r.subUnitsUsed,
-                        costAED: parseFloat((r.subUnitsUsed * unitCost).toFixed(2))
-                      };
-                    });
-
-                    const rawFoodCost = calculatedIngredients.reduce((s, i) => s + i.costAED, 0);
-                    const totalCost = parseFloat((rawFoodCost + newDishLabor + newDishUtility).toFixed(2));
-                    const foodCostPct = newDishSellingPrice > 0 ? parseFloat(((totalCost / newDishSellingPrice) * 100).toFixed(1)) : 25;
-                    const grossMargin = parseFloat((newDishSellingPrice - totalCost).toFixed(2));
-                    const marginPct = newDishSellingPrice > 0 ? parseFloat(((grossMargin / newDishSellingPrice) * 100).toFixed(1)) : 75;
-
-                    const createdDish: RoomServiceDish = {
-                      id: `rs_${Date.now()}`,
-                      name: newDishName.trim(),
-                      category: newDishCategory,
-                      portionYield: 1,
-                      ingredients: calculatedIngredients,
-                      prepLaborCostAED: newDishLabor,
-                      utilityOverheadAED: newDishUtility,
-                      totalDishCostAED: totalCost,
-                      sellingPriceAED: newDishSellingPrice,
-                      targetFoodCostPercent: 28.0,
-                      actualFoodCostPercent: foodCostPct,
-                      grossMarginAED: grossMargin,
-                      marginPercent: marginPct,
-                      description: `Freshly prepared ${newDishName.trim()} with chef ingredients from Crystal Plaza kitchen.`,
-                      dietary: ['Halal'],
-                      imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=600&auto=format&fit=crop&q=80'
-                    };
-
-                    AppStorage.saveRoomServiceDish(createdDish);
-                    setRoomServiceDishes(AppStorage.getRoomServiceDishes());
-                    setSelectedDishId(createdDish.id);
-                    setNewDishModalOpen(false);
-                    setToastMessage({
-                      type: 'success',
-                      text: `✓ Saved new Room Service dish: ${createdDish.name} (Selling Price: ${formatCurrency(createdDish.sellingPriceAED)})!`
-                    });
-                  }}
-                  className="px-5 py-2 bg-[#236B50] hover:bg-[#1C5740] active:scale-98 text-white rounded-xl font-extrabold shadow-sm transition-all cursor-pointer"
-                >
-                  Save Dish to Menu
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Recipe Detail Drawer */}
       {selectedRecipeForDetails && (
@@ -1538,15 +1197,20 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {costedPostingParties.map(party => {
                 const entries = party.chefPartyEntries || [];
-                const rawIngredientsCost = party.hasFoodFromHotel
+                const isFoodParty = Boolean(party.hasFoodFromHotel);
+                const rawIngredientsCost = isFoodParty
                   ? entries.reduce((s, e) => s + (e.calculatedCostAED || 0), 0)
                   : 0;
                 const guests = party.guestCount || 30;
-                const totalDirectFoodCost = party.hasFoodFromHotel
+                const totalDirectFoodCost = isFoodParty
                   ? (entries.length > 0 ? rawIngredientsCost : (party.foodCostActualTotal || 0))
                   : 0;
-                const billedFoodRevenue = party.hasFoodFromHotel ? (party.foodPricePerGuestCharged || 60) * guests : 0;
-                const grossProfit = billedFoodRevenue - totalDirectFoodCost;
+                const hallRate = party.hallCostPerHour && party.hallCostPerHour > 0 ? party.hallCostPerHour : HALL_FIXED_COST_PER_HOUR;
+                const hallFixedCost = calculateHallFixedCost(party.bookingHours, party.hallDirectCost, hallRate);
+                const additionalCost = (party.beverageCostTotal || 0) + (party.decorAndAVCost || 0) + (party.staffingCost || 0);
+                const totalHallOnlyDirectCost = hallFixedCost + additionalCost;
+                const billedFoodRevenue = isFoodParty ? (party.foodPricePerGuestCharged || 60) * guests : 0;
+                const paySummary = getBookingPaymentSummary(party);
                 const foodCostPercent = billedFoodRevenue > 0 ? (totalDirectFoodCost / billedFoodRevenue) * 100 : 0;
 
                 const postingReportNum = party.postingReportNumber || `CPH-GL-POST-${party.bookingNumber.replace(/[^0-9]/g, '') || '2026-001'}`;
@@ -1560,13 +1224,13 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                     className="bg-white rounded-3xl p-6 border border-purple-200 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
                   >
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono font-black px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-900 border border-purple-300">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-black text-purple-900">
                           {postingReportNum}
                         </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center space-x-1">
-                          <Check className="w-3 h-3 text-emerald-700" />
-                          <span>GL Posted & Stamped</span>
+                        <span className="font-bold text-emerald-800 flex items-center space-x-1">
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>{isFoodParty ? 'GL Posted & Stamped' : 'Hall-Only GL Posted'}</span>
                         </span>
                       </div>
 
@@ -1574,15 +1238,21 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                         {party.clientName}
                       </h3>
                       <div className="text-xs text-[#5A6F66]">
-                        {party.eventType} • <strong className="text-[#192A24]">{party.guestCount} Guests</strong> ({party.hallName})
+                        {party.eventType} &middot; <strong className="text-[#192A24]">{party.guestCount} Guests</strong> ({party.hallName})
                       </div>
 
-                      {/* Dual Attestation Badges */}
+                      {/* Attestation Details */}
                       <div className="grid grid-cols-2 gap-2 p-3 bg-purple-50/50 rounded-2xl border border-purple-100 text-[11px]">
                         <div>
-                          <span className="text-slate-500 block text-[10px] uppercase font-bold">1. Chef Stamp:</span>
-                          <strong className="text-amber-900 font-mono text-[10px] block truncate">{chefStampNum}</strong>
-                          <span className="text-[10px] text-slate-500">Logged: {new Date(chefLogDate).toLocaleDateString('en-GB')}</span>
+                          <span className="text-slate-500 block text-[10px] uppercase font-bold">
+                            {isFoodParty ? '1. Chef Stamp:' : '1. Food Costing:'}
+                          </span>
+                          <strong className="text-amber-900 font-mono text-[10px] block truncate">
+                            {isFoodParty ? chefStampNum : 'Hall Only (Bypasses Chef)'}
+                          </strong>
+                          <span className="text-[10px] text-slate-500">
+                            {isFoodParty ? `Logged: ${new Date(chefLogDate).toLocaleDateString('en-GB')}` : `Event: ${party.eventDate}`}
+                          </span>
                         </div>
                         <div>
                           <span className="text-slate-500 block text-[10px] uppercase font-bold">2. Accounts Post:</span>
@@ -1592,22 +1262,39 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
                       </div>
 
                       {/* Financial Metrics */}
-                      <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                          <span className="text-[9px] uppercase text-slate-500 block font-bold">Billed Revenue</span>
-                          <strong className="text-xs text-slate-900 font-mono">{formatCurrency(billedFoodRevenue)}</strong>
+                      {isFoodParty ? (
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Billed Food Rev</span>
+                            <strong className="text-xs text-slate-900 font-mono tabular-nums">{formatCurrency(billedFoodRevenue)}</strong>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Food Cost</span>
+                            <strong className="text-xs text-rose-700 font-mono tabular-nums">{formatCurrency(totalDirectFoodCost)}</strong>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Food Cost %</span>
+                            <strong className={`text-xs font-mono font-bold tabular-nums ${foodCostPercent <= 40 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                              {foodCostPercent.toFixed(1)}%
+                            </strong>
+                          </div>
                         </div>
-                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                          <span className="text-[9px] uppercase text-slate-500 block font-bold">Actual Cost</span>
-                          <strong className="text-xs text-rose-700 font-mono">{formatCurrency(totalDirectFoodCost)}</strong>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Hall Revenue</span>
+                            <strong className="text-xs text-slate-900 font-mono tabular-nums">{formatCurrency(paySummary.totalBill)}</strong>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Hall Fixed</span>
+                            <strong className="text-xs text-[#236B50] font-mono tabular-nums">{formatCurrency(hallFixedCost)}</strong>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <span className="text-[9px] uppercase text-slate-500 block font-bold">Fixed + Extras</span>
+                            <strong className="text-xs text-rose-700 font-mono tabular-nums">{formatCurrency(totalHallOnlyDirectCost)}</strong>
+                          </div>
                         </div>
-                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                          <span className="text-[9px] uppercase text-slate-500 block font-bold">Food Cost %</span>
-                          <strong className={`text-xs font-mono font-bold ${foodCostPercent <= 40 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                            {foodCostPercent.toFixed(1)}%
-                          </strong>
-                        </div>
-                      </div>
+                      )}
                     </div>
 
                     <button
@@ -1648,12 +1335,57 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             if (onSavePartyCosting) {
               onSavePartyCosting(bookingId, entries, method, status, actualCost, cNotes, aNotes);
             }
+            if (status === 'costed_by_arun' || status === 'approved') {
+              const nowIso = new Date().toISOString();
+              setSelectedPostingReportBooking({
+                ...costingModalBooking,
+                chefPartyEntries: entries,
+                costingMethod: method,
+                costingStatus: status,
+                foodCostActualTotal: actualCost,
+                chefNotes: cNotes,
+                arunAccountsNotes: aNotes,
+                arunCostedAt: nowIso,
+                arunCostedBy: currentUser.name,
+                postingReportGenerated: true,
+                postingReportNumber: costingModalBooking.postingReportNumber || `CPH-GL-POST-${costingModalBooking.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`,
+                glPostingDate: costingModalBooking.glPostingDate || nowIso,
+              });
+            }
             setCostingModalBooking(null);
             setToastMessage({
               type: 'success',
               text: status === 'forwarded_to_accounts'
-                ? '✓ Chef ingredient quantities logged and forwarded to Accounts!'
+                ? '✓ Chef ingredient quantities logged and forwarded to Accounts FIFO queue!'
                 : '✓ Accounts costing finalized & locked. GL journal entry created!',
+            });
+          }}
+          onSaveHallOnlyCosting={(bookingId, payload) => {
+            if (onSaveHallOnlyCosting) {
+              onSaveHallOnlyCosting(bookingId, payload);
+            }
+            const nowIso = new Date().toISOString();
+            setSelectedPostingReportBooking({
+              ...costingModalBooking,
+              bookingHours: payload.bookingHours,
+              hallCostPerHour: payload.hallCostPerHour,
+              hallDirectCost: payload.hallDirectCost,
+              beverageCostTotal: payload.beverageCostTotal,
+              decorAndAVCost: payload.decorAndAVCost,
+              staffingCost: payload.staffingCost,
+              foodCostActualTotal: 0,
+              costingStatus: 'costed_by_arun',
+              arunAccountsNotes: payload.arunNotes,
+              arunCostedAt: nowIso,
+              arunCostedBy: currentUser.name,
+              postingReportGenerated: true,
+              postingReportNumber: costingModalBooking.postingReportNumber || `CPH-GL-POST-${costingModalBooking.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`,
+              glPostingDate: costingModalBooking.glPostingDate || nowIso,
+            });
+            setCostingModalBooking(null);
+            setToastMessage({
+              type: 'success',
+              text: '✓ Hall-Only fixed & additional costing finalized & posted to GL!',
             });
           }}
           onOpenA4Sheet={onOpenA4Sheet}

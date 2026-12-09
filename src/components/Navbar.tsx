@@ -60,6 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   // Compute pending items for Chef and Accounts
   const chefPendingCount = bookings.filter(b => 
+    b.status !== 'cancelled' &&
     b.hasFoodFromHotel && 
     b.partyEnded && 
     (!b.chefApproved || b.costingStatus === 'party_ended_pending_chef') &&
@@ -68,9 +69,24 @@ export const Navbar: React.FC<NavbarProps> = ({
     b.costingStatus !== 'approved'
   ).length;
 
+  // Strictly ONLY catered bookings where Chef ALREADY finished fulfilling ingredients
   const accountsPendingCount = bookings.filter(b => 
+    b.status !== 'cancelled' &&
     b.hasFoodFromHotel && 
-    (b.costingStatus === 'forwarded_to_accounts' || (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun' && b.costingStatus !== 'approved'))
+    (b.costingStatus === 'forwarded_to_accounts' || Boolean(b.chefApproved)) &&
+    !b.arunCostedAt &&
+    b.costingStatus !== 'costed_by_arun' &&
+    b.costingStatus !== 'approved'
+  ).length;
+
+  // Completed Hall-Only bookings routed directly to Accounts (skips Chef)
+  const accountsHallOnlyPendingCount = bookings.filter(b =>
+    b.status !== 'cancelled' &&
+    !b.hasFoodFromHotel &&
+    (b.partyEnded || b.costingStatus === 'hall_only_pending_accounts') &&
+    !b.arunCostedAt &&
+    b.costingStatus !== 'costed_by_arun' &&
+    b.costingStatus !== 'approved'
   ).length;
 
   const gmPendingBookingsCount = bookings.filter(b => {
@@ -92,9 +108,18 @@ export const Navbar: React.FC<NavbarProps> = ({
       b.costingStatus !== 'costed_by_arun' &&
       b.costingStatus !== 'approved';
     const acctNeedsAction =
-      b.hasFoodFromHotel &&
-      (b.costingStatus === 'forwarded_to_accounts' ||
-        (b.chefApproved && !b.arunCostedAt && b.costingStatus !== 'costed_by_arun' && b.costingStatus !== 'approved'));
+      (!b.hasFoodFromHotel &&
+        ended &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved' &&
+        !b.postingReportGenerated) ||
+      (b.hasFoodFromHotel &&
+        (b.costingStatus === 'forwarded_to_accounts' || Boolean(b.chefApproved)) &&
+        !b.arunCostedAt &&
+        b.costingStatus !== 'costed_by_arun' &&
+        b.costingStatus !== 'approved' &&
+        !b.postingReportGenerated);
     return supNeedsAction || chefNeedsAction || acctNeedsAction;
   }).length;
 
@@ -171,12 +196,20 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'costing', 
       label: currentUser.role === 'executive_chef' ? 'Recipes & Calculators' : 'Purchasing Costing', 
       icon: UtensilsCrossed, 
-      roles: ['executive_chef', 'accounts_executive'] 
+      roles: ['executive_chef', 'accounts_executive'],
+      badge: currentUser.role === 'accounts_executive' ? accountsHallOnlyPendingCount : undefined,
+      badgeColor: 'bg-teal-300 text-teal-950',
     },
     { 
       id: 'marketing', 
       label: 'Meta Ads & ROAS', 
       icon: BarChart2, 
+      roles: ['marketing_executive'] 
+    },
+    { 
+      id: 'room_service', 
+      label: 'Room Service Costing', 
+      icon: UtensilsCrossed, 
       roles: ['marketing_executive'] 
     },
     { 
@@ -483,12 +516,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('costing')}
-              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
                 activeTab === 'costing' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
               }`}
             >
               <UtensilsCrossed className="w-4.5 h-4.5" />
               <span className="text-[10px] leading-none">Costing</span>
+              {accountsHallOnlyPendingCount > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-teal-300 text-teal-950 text-[9px] font-black flex items-center justify-center tabular-nums">
+                  {accountsHallOnlyPendingCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -523,13 +561,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('bookings')}
+              onClick={() => setActiveTab('room_service')}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
-                activeTab === 'bookings' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+                activeTab === 'room_service' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
               }`}
             >
-              <CalendarDays className="w-4.5 h-4.5" />
-              <span className="text-[10px] leading-none">Bookings</span>
+              <UtensilsCrossed className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Room Cost</span>
             </button>
             <button
               type="button"

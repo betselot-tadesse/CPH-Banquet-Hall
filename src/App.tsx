@@ -16,7 +16,8 @@ import {
   HotelBranch,
   MetaAdMonthlyReport,
   NotificationItem,
-  EventChecklistItem
+  EventChecklistItem,
+  HallOnlyCostingPayload
 } from './types';
 import { AppStorage } from './services/storage';
 import {
@@ -40,6 +41,7 @@ import { QuickCashSettlementModal } from './components/QuickCashSettlementModal'
 import { AiAnalysisPanel } from './components/AiAnalysisPanel';
 import { SystemPresentationPdfModal } from './components/SystemPresentationPdfModal';
 import { GmPendingTracker } from './components/GmPendingTracker';
+import { RoomServiceCostingManager } from './components/RoomServiceCostingManager';
 import { 
   Building2, 
   Calendar, 
@@ -95,6 +97,7 @@ export default function App() {
   const [a4ModalBooking, setA4ModalBooking] = useState<BookingEvent | null>(null);
   const [a4InitialPage, setA4InitialPage] = useState<1 | 2 | 3 | undefined>(undefined);
   const [invoiceTargetBookingId, setInvoiceTargetBookingId] = useState<string | undefined>(undefined);
+  const [costingSubTabTarget, setCostingSubTabTarget] = useState<'costing_required' | 'hall_only_costing' | undefined>(undefined);
   const [quickCashSettleBooking, setQuickCashSettleBooking] = useState<BookingEvent | null>(null);
   const [presentationModalOpen, setPresentationModalOpen] = useState<boolean>(false);
 
@@ -126,7 +129,7 @@ export default function App() {
   const { todayStr, todayDisplayStr } = getLiveTodayInfo();
 
   const relevantNotifications = notifications.filter(n => {
-    if (n.bookingId && ['chef_action_required', 'chef_finished', 'accounts_costed'].includes(n.type || '')) {
+    if (n.bookingId && ['chef_action_required', 'chef_finished'].includes(n.type || '')) {
       const linkedBooking = bookings.find(b => b.id === n.bookingId);
       if (linkedBooking && !linkedBooking.hasFoodFromHotel) {
         return false;
@@ -166,7 +169,7 @@ export default function App() {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'marketing_executive') {
-      if (!['dashboard', 'ai_analysis', 'marketing', 'marketing_kpi', 'guest_retargeting', 'bookings', 'reports', 'backups'].includes(activeTab)) {
+      if (!['dashboard', 'ai_analysis', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     }
@@ -210,21 +213,60 @@ export default function App() {
     ) {
       return;
     }
-    const updated = bookings.map(b => b.id === updatedBooking.id ? updatedBooking : b);
+    const newlyEnded = Boolean(updatedBooking.partyEnded && (!existingTarget || !existingTarget.partyEnded));
+    const normalizedBooking: BookingEvent =
+      newlyEnded &&
+      !updatedBooking.hasFoodFromHotel &&
+      updatedBooking.status !== 'cancelled' &&
+      !updatedBooking.arunCostedAt &&
+      updatedBooking.costingStatus !== 'costed_by_arun' &&
+      updatedBooking.costingStatus !== 'approved'
+        ? { ...updatedBooking, costingStatus: 'hall_only_pending_accounts' }
+        : newlyEnded &&
+          updatedBooking.hasFoodFromHotel &&
+          updatedBooking.status !== 'cancelled' &&
+          !updatedBooking.chefApproved &&
+          updatedBooking.costingStatus !== 'forwarded_to_accounts' &&
+          updatedBooking.costingStatus !== 'costed_by_arun' &&
+          updatedBooking.costingStatus !== 'approved'
+        ? { ...updatedBooking, costingStatus: 'party_ended_pending_chef' }
+        : updatedBooking;
+
+    const updated = bookings.map(b => b.id === normalizedBooking.id ? normalizedBooking : b);
     setBookings(updated);
     AppStorage.setBookings(updated);
-    if (updatedBooking.status === 'cancelled' && updatedBooking.cancellationReason) {
+    if (normalizedBooking.status === 'cancelled' && normalizedBooking.cancellationReason) {
       AppStorage.addNotification({
         title: 'Banquet Cancelled & Date Freed',
-        message: `Banquet on ${updatedBooking.eventDate} for ${updatedBooking.clientName} cancelled by ${currentUser.name}. Reason: "${updatedBooking.cancellationReason}". Date is now available.`,
+        message: `Banquet on ${normalizedBooking.eventDate} for ${normalizedBooking.clientName} cancelled by ${currentUser.name}. Reason: "${normalizedBooking.cancellationReason}". Date is now available.`,
         type: 'cancellation',
         targetRoles: 'all',
-        bookingId: updatedBooking.id,
+        bookingId: normalizedBooking.id,
       });
+    } else if (newlyEnded && normalizedBooking.status !== 'cancelled') {
+      if (normalizedBooking.hasFoodFromHotel) {
+        AppStorage.addNotification({
+          title: 'Party Concluded - Chef Kitchen Stamping Required',
+          message: `Party for ${normalizedBooking.clientName} (${normalizedBooking.bookingNumber}) on ${normalizedBooking.eventDate} concluded. Executive Chef must log kitchen quantities first before Accounts FIFO costing.`,
+          type: 'chef_action_required',
+          targetRoles: ['executive_chef', 'general_manager'],
+          bookingId: normalizedBooking.id,
+          actionRequired: 'cost_party_chef',
+        });
+      } else {
+        AppStorage.addNotification({
+          title: `Hall-Only Costing Required: ${normalizedBooking.clientName}`,
+          message: `Hall-Only booking ${normalizedBooking.bookingNumber} (${normalizedBooking.clientName}) completed. Routed directly to Accounts for Hall Fixed Costing (50 AED/hr) and any additional costing.`,
+          type: 'hall_only_accounts_costing',
+          targetRoles: ['accounts_executive', 'general_manager'],
+          bookingId: normalizedBooking.id,
+          actionRequired: 'cost_hall_only_accounts',
+        });
+      }
     }
     AppStorage.addAuditLog(
       'Updated Banquet Booking',
-      `Updated ${updatedBooking.bookingNumber} for ${updatedBooking.clientName} (Party date: ${updatedBooking.eventDate})`,
+      `Updated ${normalizedBooking.bookingNumber} for ${normalizedBooking.clientName} (Party date: ${normalizedBooking.eventDate})`,
       'Booking',
       currentUser
     );
@@ -336,7 +378,7 @@ export default function App() {
           partyEndedAt: new Date().toISOString(),
           partyEndedConfirmedBy: currentUser.name,
           status: 'completed' as const,
-          costingStatus: hasHotelFood ? ('party_ended_pending_chef' as const) : ('not_started' as const),
+          costingStatus: hasHotelFood ? ('party_ended_pending_chef' as const) : ('hall_only_pending_accounts' as const),
         };
       }
       return b;
@@ -348,8 +390,8 @@ export default function App() {
     AppStorage.addAuditLog(
       'Party Ended Confirmed by Supervisor',
       hasHotelFood
-        ? `${currentUser.name} confirmed party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Forwarded directly to Executive Chef's Costing Required queue.`
-        : `${currentUser.name} confirmed Hall-Only party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Handled solely by F&B Supervisor — no kitchen or food costing required.`,
+        ? `${currentUser.name} confirmed party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Forwarded directly to Executive Chef's Costing Queue.`
+        : `${currentUser.name} confirmed Hall-Only party ended for ${target.clientName} (${target.bookingNumber}, ${target.eventDate}). Skipped Chef and routed directly to Accounts for Hall Fixed & Additional Costing.`,
       'Booking',
       currentUser
     );
@@ -357,11 +399,20 @@ export default function App() {
     if (hasHotelFood) {
       AppStorage.addNotification({
         title: 'Party Concluded - Chef Kitchen Stamping Required',
-        message: `Party for ${target.clientName} (${target.bookingNumber}) on ${target.eventDate} concluded. Executive Chef Karim must log kitchen quantities and issue Chef Stamp Paper.`,
+        message: `Party for ${target.clientName} (${target.bookingNumber}) on ${target.eventDate} concluded. Executive Chef must log kitchen quantities and forward to Accounts FIFO queue.`,
         type: 'chef_action_required',
         targetRoles: ['executive_chef', 'general_manager'],
         bookingId: target.id,
         actionRequired: 'cost_party_chef',
+      });
+    } else {
+      AppStorage.addNotification({
+        title: `Hall-Only Costing Required: ${target.clientName}`,
+        message: `Hall-Only booking ${target.bookingNumber} (${target.clientName}) on ${target.eventDate} completed. Routed directly to Accounts for Hall Fixed Costing (50 AED/hr) and additional costing (if any).`,
+        type: 'hall_only_accounts_costing',
+        targetRoles: ['accounts_executive', 'general_manager'],
+        bookingId: target.id,
+        actionRequired: 'cost_hall_only_accounts',
       });
     }
 
@@ -621,6 +672,99 @@ export default function App() {
         bookingId,
       });
     }
+
+    setAuditLogs(AppStorage.getAuditLogs());
+    setNotifications(AppStorage.getNotifications());
+  };
+
+  const handleSaveHallOnlyCosting = (bookingId: string, payload: HallOnlyCostingPayload) => {
+    if (currentUser.role !== 'accounts_executive' && currentUser.role !== 'general_manager') {
+      alert('Permission Denied: Only Accounts Executive can finalize Hall-Only fixed and additional costing.');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedBookings = bookings.map(b => {
+      if (b.id !== bookingId) return b;
+      const reportNum = b.postingReportNumber || `CPH-GL-POST-${b.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`;
+      return {
+        ...b,
+        bookingHours: payload.bookingHours,
+        hallCostPerHour: payload.hallCostPerHour,
+        hallDirectCost: payload.hallDirectCost,
+        beverageCostTotal: payload.beverageCostTotal,
+        decorAndAVCost: payload.decorAndAVCost,
+        staffingCost: payload.staffingCost,
+        foodCostActualTotal: 0,
+        chefUsageLogged: false,
+        costingStatus: 'costed_by_arun' as const,
+        arunAccountsNotes: payload.arunNotes,
+        arunCostedAt: nowIso,
+        arunCostedBy: currentUser.name,
+        arunApproved: true,
+        arunApprovedAt: nowIso,
+        postingReportGenerated: true,
+        postingReportNumber: reportNum,
+        glPostingDate: b.glPostingDate || nowIso,
+        lockDetails: {
+          isLocked: true,
+          lockedAt: nowIso,
+          lockedBy: currentUser.name,
+          lockStage: 'accounts_costed' as const,
+        },
+      };
+    });
+
+    setBookings(updatedBookings);
+    AppStorage.setBookings(updatedBookings);
+
+    const targetBooking = updatedBookings.find(b => b.id === bookingId);
+    if (targetBooking && chefUsageModalBooking?.id === bookingId) {
+      setChefUsageModalBooking(targetBooking);
+    }
+
+    if (targetBooking && invoices.some(i => i.bookingId === bookingId)) {
+      const totalDirect =
+        payload.hallDirectCost +
+        payload.beverageCostTotal +
+        payload.decorAndAVCost +
+        payload.staffingCost;
+      const updatedInvoices = invoices.map(inv => {
+        if (inv.bookingId !== bookingId) return inv;
+        const grossProfit = inv.grandTotal - totalDirect;
+        const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
+        return {
+          ...inv,
+          internalTotalCost: totalDirect,
+          internalGrossProfit: grossProfit,
+          internalProfitMarginPercent: margin,
+          internalFoodCostPercent: 0,
+        };
+      });
+      setInvoices(updatedInvoices);
+      AppStorage.setInvoices(updatedInvoices);
+    }
+
+    const totalHallAndExtras =
+      payload.hallDirectCost +
+      payload.beverageCostTotal +
+      payload.decorAndAVCost +
+      payload.staffingCost;
+
+    AppStorage.addAuditLog(
+      'Accounts Finalized Hall-Only Fixed & Additional Costing',
+      `${currentUser.name} posted Hall-Only GL costing (${payload.bookingHours}h × ${payload.hallCostPerHour} AED/hr = ${payload.hallDirectCost.toFixed(2)} AED + Additional ${(payload.beverageCostTotal + payload.decorAndAVCost + payload.staffingCost).toFixed(2)} AED = Total ${totalHallAndExtras.toFixed(2)} AED) for ${targetBooking?.bookingNumber || bookingId}.`,
+      'Costing',
+      currentUser
+    );
+
+    AppStorage.addNotification({
+      title: 'Hall-Only Costing Posted & Locked',
+      message: `${currentUser.name} finalized Hall Fixed & Additional Costing (${totalHallAndExtras.toFixed(2)} AED) for ${targetBooking?.clientName || 'Hall-Only Event'} (${targetBooking?.bookingNumber || bookingId}).`,
+      type: 'accounts_costed',
+      targetRoles: 'all',
+      bookingId,
+    });
 
     setAuditLogs(AppStorage.getAuditLogs());
     setNotifications(AppStorage.getNotifications());
@@ -941,10 +1085,10 @@ export default function App() {
                                       </button>
                                     )}
 
-                                    {/* Action button for Accounts: Costing entry */}
+                                    {/* Action button for Accounts: FIFO Chef-finished food costing OR Hall-Only fixed & additional costing */}
                                     {currentUser.role === 'accounts_executive' && 
                                      targetBooking.hasFoodFromHotel &&
-                                     (targetBooking.costingStatus === 'forwarded_to_accounts' || (!targetBooking.arunCostedAt && targetBooking.chefApproved)) && (
+                                     (targetBooking.costingStatus === 'forwarded_to_accounts' || (Boolean(targetBooking.chefApproved) && !targetBooking.arunCostedAt && targetBooking.costingStatus !== 'costed_by_arun' && targetBooking.costingStatus !== 'approved')) && (
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -953,7 +1097,25 @@ export default function App() {
                                         }}
                                         className="text-[10px] font-extrabold text-purple-800 bg-purple-100 hover:bg-purple-200 px-2 py-0.5 rounded-md cursor-pointer transition-colors"
                                       >
-                                        Cost Party Now
+                                        Cost Party Now (FIFO)
+                                      </button>
+                                    )}
+
+                                    {currentUser.role === 'accounts_executive' &&
+                                     !targetBooking.hasFoodFromHotel &&
+                                     targetBooking.partyEnded &&
+                                     !targetBooking.arunCostedAt &&
+                                     targetBooking.costingStatus !== 'costed_by_arun' &&
+                                     targetBooking.costingStatus !== 'approved' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setChefUsageModalBooking(targetBooking);
+                                          setNotificationsOpen(false);
+                                        }}
+                                        className="text-[10px] font-extrabold text-teal-900 bg-teal-100 hover:bg-teal-200 px-2 py-0.5 rounded-md cursor-pointer transition-colors"
+                                      >
+                                        Cost Hall-Only Now
                                       </button>
                                     )}
 
@@ -1032,6 +1194,11 @@ export default function App() {
                       return;
                     }
                     setInvoiceTargetBookingId(meta.bookingId);
+                  }
+                  if (meta?.subTab === 'hall_only_costing' || meta?.subTab === 'costing_required') {
+                    setCostingSubTabTarget(meta.subTab);
+                  } else if (tab !== 'costing') {
+                    setCostingSubTabTarget(undefined);
                   }
                   setActiveTab(tab);
                 }}
@@ -1139,11 +1306,23 @@ export default function App() {
                 bookings={bookings}
                 currentUser={currentUser}
                 allUsers={allUsers}
-                initialSubTab={activeTab === 'costing_required' ? 'costing_required' : undefined}
+                initialSubTab={
+                  activeTab === 'costing_required'
+                    ? 'costing_required'
+                    : costingSubTabTarget
+                }
                 onSaveRecipe={handleSaveRecipe}
                 onSaveChefUsage={handleSaveChefUsage}
                 onSavePartyCosting={handleSavePartyCosting}
+                onSaveHallOnlyCosting={handleSaveHallOnlyCosting}
                 onOpenA4Sheet={(b, page) => openA4Modal(b, page)}
+              />
+            )}
+
+            {activeTab === 'room_service' && currentUser.role === 'marketing_executive' && (
+              <RoomServiceCostingManager
+                ingredients={ingredients}
+                currentUser={currentUser}
               />
             )}
 
@@ -1239,6 +1418,7 @@ export default function App() {
           onClose={() => setChefUsageModalBooking(null)}
           onSave={handleSaveChefUsage}
           onSaveCosting={handleSavePartyCosting}
+          onSaveHallOnlyCosting={handleSaveHallOnlyCosting}
           onOpenA4Sheet={(b) => openA4Modal(b)}
         />
       )}
