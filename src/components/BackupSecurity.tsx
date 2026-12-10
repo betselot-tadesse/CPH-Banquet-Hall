@@ -67,10 +67,13 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
   });
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [auditCategoryFilter, setAuditCategoryFilter] = useState<string>('all');
+  const [auditStaffFilter, setAuditStaffFilter] = useState<string>('all');
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [backupSuccessMessage, setBackupSuccessMessage] = useState<string | null>(null);
   const [restoreMessage, setRestoreMessage] = useState<{ success: boolean; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isReadOnlyGm = currentUser.role === 'general_manager';
 
   // Trigger Encrypted Cloud Backup
   const handleTriggerBackup = () => {
@@ -187,17 +190,31 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
     );
   }, [auditLogs]);
 
-  // Search filtered master audit logs
+  const uniqueAuditStaffNames = useMemo(() => {
+    const names = new Set<string>();
+    auditLogs.forEach(l => {
+      if (l.userName) names.add(l.userName);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [auditLogs]);
+
+  // Search, category, and staff filtered master audit logs
   const filteredMasterAuditLogs = useMemo(() => {
-    if (!searchQuery.trim()) return auditLogs;
-    const q = searchQuery.toLowerCase();
-    return auditLogs.filter(l => 
-      l.action.toLowerCase().includes(q) ||
-      l.userName.toLowerCase().includes(q) ||
-      l.details.toLowerCase().includes(q) ||
-      l.category.toLowerCase().includes(q)
-    );
-  }, [auditLogs, searchQuery]);
+    const q = searchQuery.trim().toLowerCase();
+    return auditLogs.filter(l => {
+      if (auditCategoryFilter !== 'all' && l.category !== auditCategoryFilter) return false;
+      if (auditStaffFilter !== 'all' && l.userName !== auditStaffFilter) return false;
+      if (q) {
+        return (
+          l.action.toLowerCase().includes(q) ||
+          l.userName.toLowerCase().includes(q) ||
+          l.details.toLowerCase().includes(q) ||
+          l.category.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [auditLogs, searchQuery, auditCategoryFilter, auditStaffFilter]);
 
   return (
     <div className="space-y-6 pb-12">
@@ -807,26 +824,61 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
           HOTEL MASTER AUDIT TRAIL (Available to all roles)
           ===================================================================== */}
       {activeSubTab === 'audit_log' && (
-        <div className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2ECE7]">
+        <div className="bg-white border border-[#E2ECE7] rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#E2ECE7]">
             <div>
-              <h3 className="font-extrabold text-[#192A24] text-base">Hotel Operations & Security Master Audit Trail</h3>
+              <h3 className="font-extrabold text-[#192A24] text-base">
+                Hotel Operations &amp; Staff Accountability Audit Trail
+              </h3>
               <p className="text-xs text-[#5A6F66]">
-                Immutable chronological log of banquet bookings, chef vouchers, accounts GL postings, and client payments.
+                Chronological log of banquet bookings, edits, cancellations, cash receipts, Chef stamps, Accounts GL postings, and revenue goal changes.
               </p>
             </div>
 
-            {/* Search Input */}
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search logs by keyword..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#236B50]"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={auditStaffFilter}
+                onChange={(e) => setAuditStaffFilter(e.target.value)}
+                aria-label="Filter audit trail by staff member"
+                className="px-3 py-1.5 min-h-[38px] rounded-xl border border-[#D5E5DE] bg-white text-xs font-bold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
+              >
+                <option value="all">All Staff ({auditLogs.length})</option>
+                {uniqueAuditStaffNames.map(name => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search logs by keyword..."
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#236B50]"
+                />
+              </div>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['all', 'Booking', 'Costing', 'Invoice', 'Security', 'Inventory'].map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setAuditCategoryFilter(cat)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  auditCategoryFilter === cat
+                    ? 'bg-[#236B50] text-white'
+                    : 'bg-[#F4F7F5] text-[#3D5A4E] hover:bg-[#E8F5EE]'
+                }`}
+              >
+                {cat === 'all' ? 'All Categories' : cat}
+              </button>
+            ))}
+            <span className="ml-auto text-xs font-bold text-[#5A6F66] tabular-nums">
+              Showing {filteredMasterAuditLogs.length} entries
+            </span>
           </div>
 
           <div className="border border-[#E2ECE7] rounded-2xl overflow-hidden shadow-xs">
@@ -887,39 +939,45 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  onClick={handleTriggerBackup}
-                  disabled={isBackingUp}
-                  className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isBackingUp ? 'animate-spin' : ''}`} />
-                  <span>{isBackingUp ? 'Encrypting Database...' : 'Backup Database Now'}</span>
-                </button>
+              {!isReadOnlyGm ? (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={handleTriggerBackup}
+                    disabled={isBackingUp}
+                    className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-[#236B50] hover:bg-[#1C5740] active:scale-98 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-[#236B50]/20 transition-all cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isBackingUp ? 'animate-spin' : ''}`} />
+                    <span>{isBackingUp ? 'Encrypting Database...' : 'Backup Database Now'}</span>
+                  </button>
 
-                <button
-                  onClick={handleDownloadVaultFile}
-                  className="flex items-center space-x-1.5 px-4 py-2.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download .enc Vault File</span>
-                </button>
+                  <button
+                    onClick={handleDownloadVaultFile}
+                    className="flex items-center space-x-1.5 px-4 py-2.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download .enc Vault File</span>
+                  </button>
 
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center space-x-1.5 px-4 py-2.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Restore from Backup</span>
-                </button>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileRestore}
-                  accept=".json"
-                  className="hidden"
-                />
-              </div>
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex items-center space-x-1.5 px-4 py-2.5 rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] text-xs font-bold transition-all cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Restore from Backup</span>
+                  </button>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileRestore}
+                    accept=".json"
+                    className="hidden"
+                  />
+                </div>
+              ) : (
+                <span className="px-3.5 py-2 rounded-xl bg-[#EBF3EF] text-[#1C5740] text-xs font-bold border border-[#C5E5D5]">
+                  Read-Only GM Audit Mode
+                </span>
+              )}
             </div>
 
             {/* Notification messages */}

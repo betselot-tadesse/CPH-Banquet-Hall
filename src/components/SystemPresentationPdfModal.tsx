@@ -374,10 +374,10 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                         <div className="text-[11px] text-[#5A6F66]">Abhishek Kumar &middot; Executive</div>
                       </td>
                       <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Executive Reports, Annual &amp; YoY Reports, AI Analysis, Revenue Goal Setting
+                        Executive Reports, Pending Role Tracker, Receivables &amp; Halls, Annual &amp; YoY Reports, Audit Log &amp; Trail, Executive Board Pack PDF
                       </td>
                       <td className="py-3 px-3 align-top text-[#192A24]">
-                        Inspect all P&amp;L, hall profitability, audit logs; <strong>Approve GM Unlock Requests</strong> for locked costed records.
+                        Inspect all P&amp;L, hall occupancy &amp; profit/hr yield, overdue receivables aging, staff workflow bottlenecks, audit logs, custom revenue goals, and export 1-click Monthly Board Pack PDF.
                       </td>
                       <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
                         Strictly Read-Only: Cannot create, edit, cancel bookings, or alter kitchen/accounting figures.
@@ -390,7 +390,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                         <div className="text-[11px] text-[#5A6F66]">Banquet Ops Lead</div>
                       </td>
                       <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Supervisor Desk, Bookings &amp; Calendar, Inquiries CRM, Invoices, AI Analysis
+                        Supervisor Desk, Bookings &amp; Calendar, Inquiries CRM, Invoices
                       </td>
                       <td className="py-3 px-3 align-top text-[#192A24]">
                         Register bookings (With Food / Hall Only), set hall hours &amp; pricing, collect advances &amp; cash settlement, print FP &amp; BEO, confirm party ended.
@@ -422,7 +422,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                         <div className="text-[11px] text-[#5A6F66]">Purchasing &amp; Costing</div>
                       </td>
                       <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Accounts Dashboard, FIFO Costing Queue, Purchasing Costing, Financial &amp; YoY Reports, Invoices
+                        Accounts Dashboard, FIFO Costing Queue (with Hall-Only, Calculators &amp; GL Reports), Financial &amp; YoY Reports, Invoices
                       </td>
                       <td className="py-3 px-3 align-top text-[#192A24]">
                         Match Chef quantities against Excel/OCR/Master Catalog unit prices, generate 3-part GL Posting Reports (Food/Hall-Only, 50 AED/hr Hall, Other Costs), lock finished records.
@@ -845,7 +845,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 6: DASHBOARDS, ALERTS, MARKETING CRM & AI ANALYSIS
+              SLIDE 6: DASHBOARDS, ALERTS, MARKETING CRM & GM PENDING TRACKER
           ================================================================ */}
           <section
             id="presentation-slide-6"
@@ -856,12 +856,12 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 <div>
                   <div className="text-[11px] font-bold text-[#236B50]">06. Executive Visibility, Alerts &amp; Growth Engine</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
-                    Real-Time Dashboards, Proactive Reminders, CRM &amp; AI Insights
+                    Real-Time Dashboards, Proactive Reminders, CRM &amp; GM Pending Tracker
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-xs font-bold text-[#192A24]">Slide 06 of 07</div>
-                  <div className="text-[11px] text-[#5A6F66]">Intelligence Across Operations &amp; Marketing</div>
+                  <div className="text-[11px] text-[#5A6F66]">Operations Oversight &amp; Marketing Attribution</div>
                 </div>
               </div>
 
@@ -876,7 +876,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                     <li><strong>GM &amp; Supervisor Summary Widget</strong>: High-level cards for Total Monthly Revenue, Active Bookings &amp; Guests, and Total Outstanding Receivables split cleanly across <em>First Floor Big Hall</em> &amp; <em>Suite room Hall</em>.</li>
                     <li><strong>48-Hour Priority Notification Banner</strong>: Highlights Today&rsquo;s / imminent events carrying unresolved balances or missing F&amp;B Supervisor final readiness confirmation, with 1-click cash settlement &amp; confirm actions.</li>
                     <li><strong>5-Day Upcoming Party Reminders</strong>: Automated alerts for F&amp;B, Chef &amp; Marketing 5 days ahead of scheduled events.</li>
-                    <li><strong>Daily Operations Checklist &amp; Goal Tracker</strong>: Interactive setup tasks per event alongside live monthly revenue goal progress.</li>
+                    <li><strong>Daily Operations Checklist &amp; Goal Tracker</strong>: Interactive setup tasks per event alongside live custom monthly revenue goal progress.</li>
                   </ul>
                 </div>
 
@@ -906,16 +906,16 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   </ul>
                 </div>
 
-                {/* Quadrant 4: Role-Scoped AI Analysis Panel */}
+                {/* Quadrant 4: GM Pending Role Workflow Tracker */}
                 <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
                   <div className="flex items-center space-x-2">
-                    <Sparkles className="w-4 h-4 text-[#236B50]" />
-                    <h3 className="text-sm font-extrabold text-[#192A24]">Role-Scoped AI Analysis &amp; Interactive Q&amp;A</h3>
+                    <Clock className="w-4 h-4 text-[#236B50]" />
+                    <h3 className="text-sm font-extrabold text-[#192A24]">GM Pending Role Accountability Tracker</h3>
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
-                    <li><strong>4 Focus Modes</strong>: <em>Executive Overview</em>, <em>Margins &amp; Food Cost</em>, <em>Halls &amp; Collections</em>, and <em>Meta Ads &amp; Funnel</em>.</li>
-                    <li><strong>RBAC-Filtered Snapshots</strong>: AI snapshot builder strictly respects each user&rsquo;s permissions (e.g., hides revenue from Chef, hides kitchen costing from F&amp;B Supervisor).</li>
-                    <li><strong>Live Data Q&amp;A</strong>: Managers and staff can ask natural-language questions over live bookings, receivables, hall utilization, and campaign ROI.</li>
+                    <li><strong>End-to-End Stage Visibility</strong>: Tracks every booking step across Supervisor (Confirm &amp; Collect Cash), Chef (Log Food Used), and Accounts (FIFO / Hall-Only Costing &amp; GL).</li>
+                    <li><strong>Role Bottleneck Filtering</strong>: Filters pending bookings by responsible role plus tracks Marketing&rsquo;s monthly Meta Ads report status.</li>
+                    <li><strong>Instant Document Inspection</strong>: Opens any booking&rsquo;s FP Sheet or Official BEO directly from the GM oversight queue.</li>
                   </ul>
                 </div>
               </div>

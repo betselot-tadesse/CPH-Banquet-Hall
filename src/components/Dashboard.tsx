@@ -71,6 +71,7 @@ interface DashboardProps {
     newItem: EventChecklistItem,
     mergedChecklist: EventChecklistItem[]
   ) => void;
+  onOpenBoardPack?: () => void;
 }
 
 interface MonthlyPartySummary {
@@ -98,6 +99,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onSettleCashBalance,
   onToggleChecklistItem,
   onAddChecklistItem,
+  onOpenBoardPack,
 }) => {
   const [quickCashModalBooking, setQuickCashModalBooking] = useState<BookingEvent | null>(null);
 
@@ -105,9 +107,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const { todayStr, currentMonthStr, currentMonthLabel } = getLiveTodayInfo();
   const currentMonthShort = new Date().toLocaleDateString('en-US', { month: 'short' });
 
-  // Monthly Revenue Goal set by Manager in Reports
-  const monthlyRevenueGoal = useMemo(() => {
-    return AppStorage.getMonthlyRevenueGoal();
+  // Monthly Revenue Goal set by Marketing or GM in Reports
+  const [monthlyRevenueGoal, setMonthlyRevenueGoal] = useState<number>(() => AppStorage.getMonthlyRevenueGoal());
+  React.useEffect(() => {
+    const syncGoal = () => setMonthlyRevenueGoal(AppStorage.getMonthlyRevenueGoal());
+    window.addEventListener('banquet-goal-updated', syncGoal);
+    return () => window.removeEventListener('banquet-goal-updated', syncGoal);
   }, []);
 
   // Current Month Performance
@@ -626,38 +631,58 @@ export const Dashboard: React.FC<DashboardProps> = ({
     return (
       <div className="space-y-6 pb-12">
         {/* Clean Executive Banner */}
-        <div className="bg-gradient-to-r from-[#236B50] via-[#1E5D46] to-[#153F30] text-white rounded-3xl p-6 sm:p-7 shadow-lg shadow-[#236B50]/15 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1">
+        <div className="bg-gradient-to-r from-[#236B50] via-[#1E5D46] to-[#153F30] text-white rounded-3xl p-5 sm:p-7 shadow-lg shadow-[#236B50]/15 flex flex-col xl:flex-row xl:items-center justify-between gap-5 overflow-hidden">
+          <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex items-center space-x-2 text-emerald-200 text-xs font-bold uppercase tracking-wider">
-              <Building className="w-3.5 h-3.5" />
+              <Building className="w-3.5 h-3.5 shrink-0" />
               <span>Crystal Plaza Hotel • General Manager Reports View</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold font-['Plus_Jakarta_Sans'] tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-extrabold font-['Plus_Jakarta_Sans'] tracking-tight leading-snug">
               Executive Financial &amp; YoY Performance Reports
             </h1>
-            <p className="text-xs text-emerald-100/90 max-w-2xl">
+            <p className="text-xs text-emerald-100/90 max-w-2xl leading-relaxed">
               Logged in as <strong className="text-white">{currentUser.name}</strong> ({currentUser.title}). Read-only executive reporting across Banquet Sales, Meta Ads ROAS, and Year-over-Year trends.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto xl:justify-end">
+            {onOpenBoardPack && (
+              <button
+                type="button"
+                onClick={onOpenBoardPack}
+                className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-xs shadow-md transition-all cursor-pointer whitespace-nowrap"
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                <span>Executive Board Pack PDF</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => onNavigate('ai_analysis')}
-              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-200/40 text-white font-bold text-xs transition-all cursor-pointer"
+              onClick={() => onNavigate('gm_oversight', { subTab: 'receivables' })}
+              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-200/40 text-white font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>AI Analysis</span>
+              <DollarSign className="w-4 h-4 shrink-0" />
+              <span>Receivables &amp; Halls</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('gm_pending')}
+              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-emerald-400/20 hover:bg-emerald-400/30 border border-emerald-200/40 text-white font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>Pending Tracker</span>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="flex items-center space-x-2 px-5 py-2.5 rounded-full bg-white text-[#236B50] hover:bg-emerald-50 font-black text-xs shadow-md transition-all cursor-pointer"
+              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-white text-[#236B50] hover:bg-emerald-50 font-black text-xs shadow-md transition-all cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-4 h-4" />
-              <span>Open Full Printable Reports</span>
-              <ChevronRight className="w-4 h-4" />
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Full Reports</span>
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
@@ -723,7 +748,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
-        {/* Monthly Banquet Revenue Goal Progress (Read-Only) */}
+        {/* Monthly Banquet Revenue Goal Progress */}
         <section className="bg-white rounded-3xl p-5 border border-[#E2ECE7] shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center space-x-2.5">
@@ -732,14 +757,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <h2 className="text-sm font-black text-[#192A24]">
                   Monthly Revenue Goal Progress ({currentMonthLabel})
                 </h2>
-                <p className="text-xs text-[#5A6F66]">
+                <p className="text-xs text-[#5A6F66] tabular-nums">
                   Current: <strong>{formatCurrency(currentMonthRevenue)}</strong> of Target <strong>{formatCurrency(monthlyRevenueGoal)}</strong>
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1 rounded-full text-xs font-black bg-[#E8F5EE] text-[#236B50] border border-[#C5E5D5]">
-              {goalProgressPercent}% Achieved
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[#236B50] tabular-nums">
+                {goalProgressPercent}% Achieved
+              </span>
+              <button
+                onClick={() => onNavigate('reports')}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-[#E8F5EE] hover:bg-[#D5ECE0] text-[#1C5740] border border-[#C5E5D5] transition-colors flex items-center space-x-1 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Set custom monthly revenue goal in Reports module"
+              >
+                <span>Set Goal</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           <div className="w-full bg-neutral-100 h-3.5 rounded-full overflow-hidden border border-neutral-200">
             <div
@@ -875,27 +910,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* =====================================================================
           EXECUTIVE BANNER & ROLE RECOGNITION
           ===================================================================== */}
-      <div className="bg-gradient-to-r from-[#236B50] via-[#1E5D46] to-[#153F30] text-white rounded-3xl p-6 sm:p-7 shadow-lg shadow-[#236B50]/15 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="space-y-1">
+      <div className="bg-gradient-to-r from-[#236B50] via-[#1E5D46] to-[#153F30] text-white rounded-3xl p-5 sm:p-7 shadow-lg shadow-[#236B50]/15 flex flex-col lg:flex-row lg:items-center justify-between gap-5 overflow-hidden">
+        <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex items-center space-x-2 text-emerald-200 text-xs font-bold uppercase tracking-wider">
-            <Building className="w-3.5 h-3.5" />
+            <Building className="w-3.5 h-3.5 shrink-0" />
             <span>Crystal Plaza Hotel • Banquet Operations</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold font-['Plus_Jakarta_Sans'] tracking-tight">
-            Banquet Hall Bookings & Food Costing Dashboard
+          <h1 className="text-xl sm:text-2xl font-extrabold font-['Plus_Jakarta_Sans'] tracking-tight leading-snug">
+            Banquet Hall Bookings &amp; Food Costing Dashboard
           </h1>
-          <p className="text-xs text-emerald-100/90 max-w-2xl">
+          <p className="text-xs text-emerald-100/90 max-w-2xl leading-relaxed">
             Logged in as <strong className="text-white">{currentUser.name}</strong> ({currentUser.title}). Live tracking of banquet hall parties, monthly counts, and structured hand-offs.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2.5 self-start md:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:justify-end">
           {currentUser.role === 'marketing_executive' && (
             <button
               onClick={() => onNavigate('marketing')}
-              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer"
+              className="flex items-center space-x-2 px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all cursor-pointer whitespace-nowrap"
             >
-              <Megaphone className="w-4 h-4" />
+              <Megaphone className="w-4 h-4 shrink-0" />
               <span>Meta Ads Manager</span>
             </button>
           )}
@@ -903,9 +938,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {currentUser.permissions.canManageBookings && (
             <button
               onClick={onOpenBookingModal}
-              className="flex items-center space-x-2 px-5 py-2.5 rounded-full bg-white text-[#236B50] hover:bg-emerald-50 active:scale-98 font-bold text-xs shadow-md transition-all cursor-pointer"
+              className="flex items-center space-x-2 px-5 py-2.5 rounded-full bg-white text-[#236B50] hover:bg-emerald-50 active:scale-98 font-bold text-xs shadow-md transition-all cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
               <span>+ Register Banquet Party</span>
             </button>
           )}
@@ -958,14 +993,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
               }`}>
                 {goalProgressPercent >= 100 ? '🎉 Goal Exceeded!' : goalProgressPercent >= 75 ? '🔥 On Track' : '📈 Campaign Active'}
               </span>
-              <button
-                onClick={() => onNavigate('reports')}
-                className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-neutral-100 hover:bg-neutral-200 text-[#192A24] transition-colors flex items-center space-x-1 cursor-pointer"
-                title="Adjust monthly revenue goal in Reports module"
-              >
-                <span>Set Goal</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              {currentUser.role === 'marketing_executive' ? (
+                <button
+                  onClick={() => onNavigate('reports')}
+                  className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-neutral-100 hover:bg-neutral-200 text-[#192A24] transition-colors flex items-center space-x-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Set custom monthly revenue goal in Reports module"
+                >
+                  <span>Set Goal</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <span className="text-xs font-semibold text-[#5A6F66] whitespace-nowrap">
+                  Set by Marketing &amp; GM
+                </span>
+              )}
             </div>
           </div>
 
@@ -998,11 +1039,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             {/* Target Milestones */}
-            <div className="flex justify-between items-center text-[10px] text-neutral-400 font-bold px-1">
+            <div className="flex justify-between items-center text-[10px] text-neutral-400 font-bold px-1 tabular-nums">
               <span>0 AED</span>
-              <span>25% (AED {(monthlyRevenueGoal * 0.25).toLocaleString()})</span>
+              <span className="hidden sm:inline">25% (AED {(monthlyRevenueGoal * 0.25).toLocaleString()})</span>
               <span>50% (AED {(monthlyRevenueGoal * 0.5).toLocaleString()})</span>
-              <span>75% (AED {(monthlyRevenueGoal * 0.75).toLocaleString()})</span>
+              <span className="hidden sm:inline">75% (AED {(monthlyRevenueGoal * 0.75).toLocaleString()})</span>
               <span className="text-[#236B50] font-extrabold">Goal: AED {monthlyRevenueGoal.toLocaleString()}</span>
             </div>
           </div>
@@ -1454,7 +1495,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigate('costing', { subTab: 'hall_only_costing' })}
+                  onClick={() => onNavigate('costing_required', { subTab: 'hall_only_costing' })}
                   className="px-4 py-2 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] font-extrabold text-xs transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
                 >
                   View Hall-Only Tab &rarr;

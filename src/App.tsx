@@ -38,16 +38,16 @@ import { ChefUsageModal } from './components/ChefUsageModal';
 import { BanquetPartyA4Sheet } from './components/BanquetPartyA4Sheet';
 import { MarketingManager } from './components/MarketingManager';
 import { QuickCashSettlementModal } from './components/QuickCashSettlementModal';
-import { AiAnalysisPanel } from './components/AiAnalysisPanel';
 import { SystemPresentationPdfModal } from './components/SystemPresentationPdfModal';
 import { GmPendingTracker } from './components/GmPendingTracker';
+import { GmOversightHub } from './components/GmOversightHub';
+import { GmBoardPackPdfModal } from './components/GmBoardPackPdfModal';
 import { RoomServiceCostingManager } from './components/RoomServiceCostingManager';
 import { 
   Building2, 
   Calendar, 
   Plus, 
   Menu as MenuIcon, 
-  Sparkles, 
   ShieldCheck, 
   UtensilsCrossed,
   Bell,
@@ -98,8 +98,10 @@ export default function App() {
   const [a4InitialPage, setA4InitialPage] = useState<1 | 2 | 3 | undefined>(undefined);
   const [invoiceTargetBookingId, setInvoiceTargetBookingId] = useState<string | undefined>(undefined);
   const [costingSubTabTarget, setCostingSubTabTarget] = useState<'costing_required' | 'hall_only_costing' | undefined>(undefined);
+  const [gmOversightSubTab, setGmOversightSubTab] = useState<'receivables' | 'utilization'>('receivables');
   const [quickCashSettleBooking, setQuickCashSettleBooking] = useState<BookingEvent | null>(null);
   const [presentationModalOpen, setPresentationModalOpen] = useState<boolean>(false);
+  const [boardPackModalOpen, setBoardPackModalOpen] = useState<boolean>(false);
 
   const openA4Modal = (b: BookingEvent, page?: 1 | 2 | 3) => {
     setA4InitialPage(page);
@@ -150,26 +152,26 @@ export default function App() {
 
     // Enforce clean role workspace boundaries matching Navbar
     if (user.role === 'general_manager') {
-      if (!['dashboard', 'gm_pending', 'reports', 'ai_analysis'].includes(activeTab)) {
+      if (!['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'executive_chef') {
-      if (!['dashboard', 'ai_analysis', 'costing_required', 'bookings', 'costing', 'backups'].includes(activeTab)) {
+      if (!['dashboard', 'costing_required', 'bookings', 'costing', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'accounts_executive') {
-      if (!['dashboard', 'ai_analysis', 'costing_required', 'bookings', 'costing', 'invoices', 'reports', 'backups'].includes(activeTab)) {
+      if (!['dashboard', 'costing_required', 'bookings', 'invoices', 'reports', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'fnb_supervisor' || user.role === 'banquet_manager') {
       const allowed = user.role === 'fnb_supervisor'
-        ? ['dashboard', 'ai_analysis', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi']
-        : ['dashboard', 'ai_analysis', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi', 'guest_retargeting'];
+        ? ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi']
+        : ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi', 'guest_retargeting'];
       if (!allowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'marketing_executive') {
-      if (!['dashboard', 'ai_analysis', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'].includes(activeTab)) {
+      if (!['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     }
@@ -906,33 +908,34 @@ export default function App() {
         />
 
         {/* Main Application Canvas on the Right */}
-        <div className="flex-1 flex flex-col min-w-0 bg-[#F4F7F5] overflow-y-auto">
+        <div className="flex-1 flex flex-col min-w-0 bg-[#F4F7F5] overflow-y-auto overflow-x-hidden">
           
-          {/* Top Bar: Compact on mobile so sticky chrome stays <= 15% */}
-          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#E2ECE7] px-3 sm:px-6 lg:px-8 py-2 lg:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
-            <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
-              {/* Mobile hamburger menu toggle */}
+          {/* Top Bar: Compact single-line controls across mobile, tablet, and desktop */}
+          <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-[#E2ECE7] px-3 sm:px-5 lg:px-7 py-2 lg:py-3 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+              {/* Mobile & Tablet hamburger menu toggle */}
               <button
+                type="button"
                 onClick={() => setMobileOpen(true)}
-                className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#EBF3EF] text-[#236B50] hover:bg-[#DEEBE5] transition-colors shrink-0"
+                className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#EBF3EF] text-[#236B50] hover:bg-[#DEEBE5] transition-colors shrink-0 cursor-pointer"
                 aria-label="Open navigation menu"
               >
                 <MenuIcon className="w-5 h-5" />
               </button>
 
               {/* Hotel Venue Badge */}
-              <div className="flex items-center space-x-1.5 sm:space-x-2 bg-[#EBF3EF] px-2.5 sm:px-3.5 py-1.5 rounded-xl sm:rounded-2xl border border-[#D5E5DE] min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-[#EBF3EF] px-2.5 sm:px-3 py-1.5 rounded-xl sm:rounded-2xl border border-[#D5E5DE] min-w-0 shrink-0">
                 <Building2 className="w-4 h-4 text-[#236B50] shrink-0" />
-                <span className="text-[11px] sm:text-xs font-extrabold text-[#192A24] truncate">
-                  Crystal Plaza <span className="hidden xs:inline sm:inline">Hotel</span>
+                <span className="text-[11px] sm:text-xs font-extrabold text-[#192A24] whitespace-nowrap">
+                  Crystal Plaza <span className="hidden sm:inline">Hotel</span>
                 </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#236B50] text-white shrink-0">
+                <span className="hidden lg:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#236B50] text-white whitespace-nowrap shrink-0">
                   Sharjah, UAE
                 </span>
               </div>
 
-              {/* Active Role Indicator Badge */}
-              <div className={`hidden sm:flex items-center space-x-1.5 px-3 py-1.5 rounded-2xl border text-xs font-bold ${
+              {/* Active Role Indicator Badge (strictly single-line across tablet & desktop) */}
+              <div className={`hidden sm:flex items-center px-3 py-1.5 rounded-2xl border text-xs font-bold whitespace-nowrap shrink-0 ${
                 currentUser.role === 'general_manager'
                   ? 'bg-emerald-50 text-[#236B50] border-emerald-200'
                   : currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager'
@@ -941,27 +944,34 @@ export default function App() {
                   ? 'bg-amber-50 text-amber-900 border-amber-200'
                   : 'bg-purple-50 text-purple-900 border-purple-200'
               }`}>
-                <span>
-                  {currentUser.role === 'general_manager' && '👁️ GM (Executive Reports · Read Only)'}
-                  {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && '📅 Supervisor (Francis · Bookings & Ops)'}
-                  {currentUser.role === 'executive_chef' && '👨‍🍳 Chef (Karim · Kitchen & Costing)'}
-                  {currentUser.role === 'accounts_executive' && '💼 Accounts (Arun · Prices & Financials)'}
-                  {currentUser.role === 'marketing_executive' && '📈 Marketing (Betselot · Leads & ROAS)'}
+                <span className="xl:hidden">
+                  {currentUser.role === 'general_manager' && 'GM · Read Only'}
+                  {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && 'Supervisor · Ops'}
+                  {currentUser.role === 'executive_chef' && 'Chef · Kitchen'}
+                  {currentUser.role === 'accounts_executive' && 'Accounts · Finance'}
+                  {currentUser.role === 'marketing_executive' && 'Marketing · Growth'}
+                </span>
+                <span className="hidden xl:inline">
+                  {currentUser.role === 'general_manager' && 'GM · Executive Reports (Read Only)'}
+                  {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && 'Supervisor (Francis · Bookings & Ops)'}
+                  {currentUser.role === 'executive_chef' && 'Chef (Karim · Kitchen & Costing)'}
+                  {currentUser.role === 'accounts_executive' && 'Accounts (Arun · Prices & Financials)'}
+                  {currentUser.role === 'marketing_executive' && 'Marketing (Betselot · Leads & ROAS)'}
                 </span>
               </div>
             </div>
 
             {/* Quick Actions & Status */}
-            <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
-              <div className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-[#EBF3EF] border border-[#D5E5DE] text-[11px] font-semibold text-[#3D5A4E]">
-                <Calendar className="w-3.5 h-3.5 text-[#236B50]" />
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EBF3EF] border border-[#D5E5DE] text-[11px] font-semibold text-[#3D5A4E] whitespace-nowrap shrink-0 tabular-nums">
+                <Calendar className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
                 <span>Today: {todayDisplayStr}</span>
               </div>
 
               <button
                 type="button"
                 onClick={() => setPresentationModalOpen(true)}
-                className="flex items-center justify-center space-x-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl sm:rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] border border-[#D5E5DE] text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl sm:rounded-full bg-[#EBF3EF] hover:bg-[#DEEBE5] border border-[#D5E5DE] text-[#192A24] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 title="View or Download Complete System Features Presentation PDF"
               >
                 <FileText className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
@@ -1197,8 +1207,11 @@ export default function App() {
                   }
                   if (meta?.subTab === 'hall_only_costing' || meta?.subTab === 'costing_required') {
                     setCostingSubTabTarget(meta.subTab);
-                  } else if (tab !== 'costing') {
+                  } else if (tab !== 'costing' && tab !== 'costing_required') {
                     setCostingSubTabTarget(undefined);
+                  }
+                  if (meta?.subTab === 'receivables' || meta?.subTab === 'utilization') {
+                    setGmOversightSubTab(meta.subTab);
                   }
                   setActiveTab(tab);
                 }}
@@ -1209,6 +1222,7 @@ export default function App() {
                 onSettleCashBalance={(b) => setQuickCashSettleBooking(b)}
                 onToggleChecklistItem={handleToggleChecklistItem}
                 onAddChecklistItem={handleAddChecklistItem}
+                onOpenBoardPack={() => setBoardPackModalOpen(true)}
               />
             )}
 
@@ -1219,6 +1233,16 @@ export default function App() {
                 marketingReports={marketingReports}
                 onOpenA4Sheet={(b, page) => openA4Modal(b, page)}
                 onNavigate={(tab) => setActiveTab(tab)}
+              />
+            )}
+
+            {activeTab === 'gm_oversight' && currentUser.role === 'general_manager' && (
+              <GmOversightHub
+                bookings={bookings}
+                halls={halls}
+                initialSubTab={gmOversightSubTab}
+                onOpenA4Sheet={(b, page) => openA4Modal(b, page)}
+                onOpenBoardPack={() => setBoardPackModalOpen(true)}
               />
             )}
 
@@ -1307,9 +1331,8 @@ export default function App() {
                 currentUser={currentUser}
                 allUsers={allUsers}
                 initialSubTab={
-                  activeTab === 'costing_required'
-                    ? 'costing_required'
-                    : costingSubTabTarget
+                  costingSubTabTarget ||
+                  (activeTab === 'costing_required' ? 'costing_required' : undefined)
                 }
                 onSaveRecipe={handleSaveRecipe}
                 onSaveChefUsage={handleSaveChefUsage}
@@ -1350,18 +1373,7 @@ export default function App() {
                 onSaveMarketingReport={handleSaveMarketingReport}
                 onSaveMarketingReportsBatch={handleSaveMarketingReportsBatch}
                 onRestoreMarketingReports={handleRestoreMarketingReports}
-              />
-            )}
-
-            {activeTab === 'ai_analysis' && (
-              <AiAnalysisPanel
-                bookings={bookings}
-                invoices={invoices}
-                ingredients={ingredients}
-                recipes={recipes}
-                halls={halls}
-                marketingReports={marketingReports}
-                currentUser={currentUser}
+                onOpenBoardPack={() => setBoardPackModalOpen(true)}
               />
             )}
 
@@ -1440,6 +1452,16 @@ export default function App() {
         onClose={() => setPresentationModalOpen(false)}
         currentUser={currentUser}
         bookings={bookings}
+      />
+
+      {/* GM Executive Monthly Board Pack PDF Modal */}
+      <GmBoardPackPdfModal
+        isOpen={boardPackModalOpen}
+        onClose={() => setBoardPackModalOpen(false)}
+        bookings={bookings}
+        halls={halls}
+        marketingReports={marketingReports}
+        currentUser={currentUser}
       />
     </div>
   );

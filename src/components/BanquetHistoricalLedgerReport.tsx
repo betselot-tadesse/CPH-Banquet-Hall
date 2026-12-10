@@ -514,10 +514,10 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
         {/* Global Report Generator Actions */}
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
           {/* View Mode Toggle */}
-          <div className="flex items-center p-1 bg-[#F4F8F6] rounded-2xl border border-[#D5E5DE]">
+          <div className="flex flex-wrap items-center p-1 bg-[#F4F8F6] rounded-2xl border border-[#D5E5DE] gap-1 max-w-full">
             <button
               onClick={() => setActiveView('grid')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'grid' ? 'bg-white text-[#236B50] shadow-xs' : 'text-[#5A6F66]'
               }`}
             >
@@ -525,7 +525,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
             </button>
             <button
               onClick={() => setActiveView('table')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'table' ? 'bg-white text-[#236B50] shadow-xs' : 'text-[#5A6F66]'
               }`}
             >
@@ -533,7 +533,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
             </button>
             <button
               onClick={() => setActiveView('quarters')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'quarters' ? 'bg-white text-[#236B50] shadow-xs' : 'text-[#5A6F66]'
               }`}
             >
@@ -541,7 +541,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
             </button>
             <button
               onClick={() => setActiveView('charts')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'charts' ? 'bg-white text-[#236B50] shadow-xs' : 'text-[#5A6F66]'
               }`}
             >
@@ -549,7 +549,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
             </button>
             <button
               onClick={() => setActiveView('yoy')}
-              className={`px-3 py-1 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'yoy' ? 'bg-white text-[#236B50] shadow-xs' : 'text-[#5A6F66]'
               }`}
             >
@@ -564,27 +564,27 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
                 setOcrInitialMonthKey('');
                 setOcrModalOpen(true);
               }}
-              className="px-3.5 py-2 text-xs font-extrabold rounded-2xl bg-[#1A4D3A] hover:bg-[#133B2C] text-amber-200 border border-amber-300/30 transition-all flex items-center space-x-1.5 cursor-pointer shadow-xs"
+              className="px-3.5 py-2 text-xs font-extrabold rounded-2xl bg-[#1A4D3A] hover:bg-[#133B2C] text-amber-200 border border-amber-300/30 transition-all flex items-center space-x-1.5 cursor-pointer shadow-xs whitespace-nowrap"
             >
-              <ScanText className="w-3.5 h-3.5 text-amber-300" />
+              <ScanText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>OCR Import Meta Report</span>
             </button>
           )}
 
           <button
             onClick={handleExportYearCSV}
-            className="px-3.5 py-2 text-xs font-bold rounded-2xl bg-white hover:bg-neutral-50 text-[#192A24] border border-[#D5E5DE] transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs"
+            className="px-3.5 py-2 text-xs font-bold rounded-2xl bg-white hover:bg-neutral-50 text-[#192A24] border border-[#D5E5DE] transition-colors flex items-center space-x-1.5 cursor-pointer shadow-xs whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5 text-emerald-600" />
+            <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span>Export CSV</span>
           </button>
 
           {/* 1-Click Generate Yearly Report */}
           <button
             onClick={() => setYearlyDocOpen(true)}
-            className="px-4 py-2 text-xs font-extrabold rounded-2xl bg-[#236B50] hover:bg-[#1B553F] text-amber-200 shadow-md transition-all flex items-center space-x-2 border border-amber-300/30 cursor-pointer"
+            className="px-4 py-2 text-xs font-extrabold rounded-2xl bg-[#236B50] hover:bg-[#1B553F] text-amber-200 shadow-md transition-all flex items-center space-x-2 border border-amber-300/30 cursor-pointer whitespace-nowrap"
           >
-            <Printer className="w-4 h-4 text-amber-300" />
+            <Printer className="w-4 h-4 text-amber-300 shrink-0" />
             <span>Generate FY {selectedYear} Report</span>
           </button>
         </div>
@@ -612,7 +612,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
       {/* =====================================================================
           ANNUAL EXECUTIVE SUMMARY BANNER
           ===================================================================== */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
         <div className="p-3 bg-white rounded-2xl border border-[#E2ECE7] shadow-xs">
           <div className="text-[10px] text-[#5A6F66] font-bold uppercase">Total Sales</div>
           <div className="text-sm sm:text-base font-black text-[#192A24] font-mono mt-0.5">

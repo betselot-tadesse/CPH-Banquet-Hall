@@ -10,7 +10,6 @@ import {
   ShieldCheck, 
   UserCheck, 
   LogOut, 
-  Sparkles, 
   Menu, 
   X,
   ChevronDown,
@@ -19,7 +18,8 @@ import {
   MessageSquare,
   Clock,
   Plus,
-  MoreHorizontal
+  MoreHorizontal,
+  Building2
 } from 'lucide-react';
 import { UserProfile, UserRole, BookingEvent, MetaAdMonthlyReport } from '../types';
 import {
@@ -132,6 +132,15 @@ export const Navbar: React.FC<NavbarProps> = ({
   );
   const gmPendingCount = gmPendingBookingsCount + (isCurrentMonthMetaMissing ? 1 : 0);
 
+  const gmOverdueReceivablesCount = bookings.filter(b => {
+    if (b.status === 'cancelled') return false;
+    const pay = getBookingPaymentSummary(b);
+    if (pay.balanceToPay <= 0.01) return false;
+    const ended = isPartyConfirmedEnded(b, todayStr);
+    const dateArrived = Boolean(b.eventDate && b.eventDate <= todayStr);
+    return ended || dateArrived;
+  }).length;
+
   // Role-based navigation filtering: streamlined, non-redundant role workflows
   const allNavItems = [
     { 
@@ -157,6 +166,14 @@ export const Navbar: React.FC<NavbarProps> = ({
       badgeColor: 'bg-amber-400 text-amber-950',
     },
     {
+      id: 'gm_oversight',
+      label: 'Receivables & Halls',
+      icon: Building2,
+      roles: ['general_manager'],
+      badge: gmOverdueReceivablesCount > 0 ? gmOverdueReceivablesCount : undefined,
+      badgeColor: 'bg-rose-400 text-rose-950',
+    },
+    {
       id: 'reports',
       label: currentUser.role === 'general_manager'
         ? 'Annual & YoY Reports'
@@ -166,18 +183,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       icon: FileText,
       roles: ['general_manager', 'accounts_executive', 'marketing_executive']
     },
-    {
-      id: 'ai_analysis',
-      label: 'AI Analysis',
-      icon: Sparkles,
-      roles: ['general_manager', 'marketing_executive', 'accounts_executive', 'executive_chef', 'fnb_supervisor', 'banquet_manager']
-    },
     { 
       id: 'costing_required', 
       label: currentUser.role === 'accounts_executive' ? 'FIFO Costing Queue' : 'Costing Queue', 
       icon: Clock, 
       roles: ['executive_chef', 'accounts_executive'],
-      badge: currentUser.role === 'executive_chef' ? chefPendingCount : accountsPendingCount,
+      badge: currentUser.role === 'executive_chef' ? chefPendingCount : (accountsPendingCount + accountsHallOnlyPendingCount),
       badgeColor: currentUser.role === 'executive_chef' ? 'bg-amber-400 text-amber-950' : 'bg-purple-300 text-purple-950',
     },
     { 
@@ -194,11 +205,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { 
       id: 'costing', 
-      label: currentUser.role === 'executive_chef' ? 'Recipes & Calculators' : 'Purchasing Costing', 
+      label: 'Recipes & Calculators', 
       icon: UtensilsCrossed, 
-      roles: ['executive_chef', 'accounts_executive'],
-      badge: currentUser.role === 'accounts_executive' ? accountsHallOnlyPendingCount : undefined,
-      badgeColor: 'bg-teal-300 text-teal-950',
+      roles: ['executive_chef'],
     },
     { 
       id: 'marketing', 
@@ -235,10 +244,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: currentUser.role === 'executive_chef' 
         ? 'Chef Voucher Logs' 
         : currentUser.role === 'accounts_executive' 
-        ? 'Accounts Costing Logs' 
+        ? 'Accounts Costing Logs'
+        : currentUser.role === 'general_manager'
+        ? 'Audit Log & Trail'
         : 'System & Logs Vault', 
       icon: currentUser.role === 'executive_chef' || currentUser.role === 'accounts_executive' ? Clock : ShieldCheck, 
-      roles: ['marketing_executive', 'accounts_executive', 'executive_chef'] 
+      roles: ['general_manager', 'marketing_executive', 'accounts_executive', 'executive_chef'] 
     },
   ];
 
@@ -507,26 +518,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Clock className="w-4.5 h-4.5" />
               <span className="text-[10px] leading-none">FIFO</span>
-              {accountsPendingCount > 0 && (
-                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-purple-300 text-purple-950 text-[9px] font-black flex items-center justify-center">
-                  {accountsPendingCount}
+              {(accountsPendingCount + accountsHallOnlyPendingCount) > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-purple-300 text-purple-950 text-[9px] font-black flex items-center justify-center tabular-nums">
+                  {accountsPendingCount + accountsHallOnlyPendingCount}
                 </span>
               )}
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('costing')}
-              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
-                activeTab === 'costing' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              onClick={() => setActiveTab('invoices')}
+              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'invoices' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
               }`}
             >
-              <UtensilsCrossed className="w-4.5 h-4.5" />
-              <span className="text-[10px] leading-none">Costing</span>
-              {accountsHallOnlyPendingCount > 0 && (
-                <span className="absolute top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-teal-300 text-teal-950 text-[9px] font-black flex items-center justify-center tabular-nums">
-                  {accountsHallOnlyPendingCount}
-                </span>
-              )}
+              <FileText className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Invoices</span>
             </button>
             <button
               type="button"
@@ -620,38 +626,43 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Clock className="w-4.5 h-4.5" />
               <span className="text-[10px] leading-none">Pending</span>
               {gmPendingCount > 0 && (
-                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-black flex items-center justify-center">
+                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-amber-950 text-[9px] font-black flex items-center justify-center tabular-nums">
                   {gmPendingCount}
                 </span>
               )}
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('reports')}
-              className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
-                activeTab === 'reports' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+              onClick={() => setActiveTab('gm_oversight')}
+              className={`relative flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
+                activeTab === 'gm_oversight' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
               }`}
             >
-              <FileText className="w-4.5 h-4.5" />
-              <span className="text-[10px] leading-none">Annual</span>
+              <Building2 className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Halls</span>
+              {gmOverdueReceivablesCount > 0 && (
+                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-400 text-rose-950 text-[9px] font-black flex items-center justify-center tabular-nums">
+                  {gmOverdueReceivablesCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('ai_analysis')}
+              onClick={() => setActiveTab('backups')}
               className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors cursor-pointer ${
-                activeTab === 'ai_analysis' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
+                activeTab === 'backups' ? 'text-white bg-white/15 font-bold' : 'text-[#BEE0D3]'
               }`}
             >
-              <Sparkles className="w-4.5 h-4.5" />
-              <span className="text-[10px] leading-none">AI Audit</span>
+              <ShieldCheck className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">Audit</span>
             </button>
             <button
               type="button"
-              onClick={() => setRoleModalOpen(true)}
+              onClick={() => setMobileOpen(true)}
               className="flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[#BEE0D3] transition-colors cursor-pointer"
             >
-              <UserCheck className="w-4.5 h-4.5" />
-              <span className="text-[10px] leading-none">Role</span>
+              <MoreHorizontal className="w-4.5 h-4.5" />
+              <span className="text-[10px] leading-none">More</span>
             </button>
           </>
         )}

@@ -1266,6 +1266,7 @@ export class AppStorage {
     try {
       if (goal > 0 && typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL, goal.toString());
+        window.dispatchEvent(new Event('banquet-goal-updated'));
       }
     } catch (e) {
       console.error('Failed to save monthly revenue goal', e);

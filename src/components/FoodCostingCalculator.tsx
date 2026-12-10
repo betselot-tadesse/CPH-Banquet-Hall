@@ -276,7 +276,7 @@ export const FoodCostingCalculator: React.FC<FoodCostingCalculatorProps> = ({
             <span>
               {currentUser.role === 'executive_chef' 
                 ? 'Executive Chef Food Costing & Recipe Engine' 
-                : (currentUser.role === 'accounts_executive' ? 'Purchasing Costing & Food Audit (Arun)' : 'Food Costing & Recipe Calculator')}
+                : (currentUser.role === 'accounts_executive' ? 'FIFO Costing & Food Audit (Arun)' : 'Food Costing & Recipe Calculator')}
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-[#5A6F66] mt-0.5">
