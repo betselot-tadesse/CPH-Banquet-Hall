@@ -3,11 +3,19 @@ export type UserRole = 'general_manager' | 'banquet_manager' | 'fnb_supervisor' 
 export interface UserProfile {
   id: string;
   name: string;
+  username: string;
   role: UserRole;
+  customRoleId?: string;
+  customRoleName?: string;
   title: string;
-  email: string;
+  email?: string;
   avatar: string;
-  pin: string;
+  pin?: string;
+  passwordHash?: string;
+  hasPassword?: boolean;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
   permissions: {
     canViewProfits: boolean;
     canEditPricing: boolean;
@@ -24,6 +32,18 @@ export interface UserProfile {
     canModifyRecords?: boolean;   // False for General Manager (read-only view)
     canApproveUnlocks?: boolean;  // True for General Manager
   };
+}
+
+export interface RoleDefinition {
+  id: string;
+  name: string;
+  baseRole: UserRole;
+  description: string;
+  isSystem?: boolean;
+  permissions: UserProfile['permissions'];
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type HotelBranch = 'CPH1' | 'CPH2';

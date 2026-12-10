@@ -1,6 +1,6 @@
 import { 
   BanquetHall, RawIngredient, RecipeMenuItem, BanquetPackage, 
-  BookingEvent, Invoice, UserProfile, BackupRecord, AuditLog,
+  BookingEvent, Invoice, UserProfile, UserRole, RoleDefinition, BackupRecord, AuditLog,
   KitchenStockMovement, RoomServiceDish, MetaAdMonthlyReport,
   HotelRoomGuest, WhatsAppRetargetingOffer, RetargetingStatus,
   WhatsAppMessageTemplate, PaymentRecord, CancellationPolicyDetails,
@@ -27,9 +27,12 @@ import {
   calculateHallFixedCost,
   getDefaultHallHoursForTimeSlot,
 } from '../utils/costCalculations';
+import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
 
 const STORAGE_KEYS = {
   USERS: 'crystalplazabanquets_users',
+  DELETED_USER_IDS: 'crystalplazabanquets_deleted_user_ids',
+  ROLES: 'crystalplazabanquets_roles',
   ACTIVE_USER: 'crystalplazabanquets_active_user',
   HALLS: 'crystalplazabanquets_halls',
   INGREDIENTS: 'crystalplazabanquets_ingredients',
@@ -50,6 +53,147 @@ const STORAGE_KEYS = {
   MONTHLY_REVENUE_GOAL: 'crystalplazabanquets_monthly_revenue_goal',
   CPH1_ACTUALS_SYNC: 'crystalplazabanquets_cph1_actuals_sync_v3',
 };
+
+export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
+  {
+    id: 'role_general_manager',
+    name: 'General Manager',
+    baseRole: 'general_manager',
+    description: 'Executive reporting, receivables oversight, pending workflow tracker, audit logs, and role & account governance.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: true,
+      canViewCosting: true,
+      canViewRevenue: true,
+      canModifyRecords: false,
+      canEditPricing: false,
+      canManageBookings: false,
+      canManageRecipes: false,
+      canLogChefUsage: false,
+      canManageInventory: false,
+      canGenerateInvoices: false,
+      canAccessBackups: true,
+      canManageUsers: true,
+      canManageMarketing: false,
+      canApproveUnlocks: true,
+    },
+  },
+  {
+    id: 'role_marketing_executive',
+    name: 'Marketing Executive',
+    baseRole: 'marketing_executive',
+    description: 'Meta Ads ROAS, lead pipeline CRM, WhatsApp guest retargeting, room service costing, reports, and role & account governance.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: true,
+      canViewRevenue: true,
+      canViewCosting: true,
+      canModifyRecords: true,
+      canEditPricing: true,
+      canManageBookings: true,
+      canManageRecipes: false,
+      canLogChefUsage: false,
+      canManageInventory: true,
+      canGenerateInvoices: true,
+      canAccessBackups: true,
+      canManageUsers: true,
+      canManageMarketing: true,
+      canApproveUnlocks: false,
+    },
+  },
+  {
+    id: 'role_fnb_supervisor',
+    name: 'F&B Supervisor',
+    baseRole: 'fnb_supervisor',
+    description: 'Banquet hall bookings, schedules, cash settlements, party completion confirmation, and client invoices.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: false,
+      canViewCosting: false,
+      canViewRevenue: true,
+      canModifyRecords: true,
+      canEditPricing: true,
+      canManageBookings: true,
+      canManageRecipes: false,
+      canLogChefUsage: false,
+      canManageInventory: false,
+      canGenerateInvoices: true,
+      canAccessBackups: false,
+      canManageUsers: false,
+      canManageMarketing: false,
+      canApproveUnlocks: false,
+    },
+  },
+  {
+    id: 'role_banquet_manager',
+    name: 'Banquet Manager',
+    baseRole: 'banquet_manager',
+    description: 'Full banquet sales desk, calendar availability, lead pipeline, guest retargeting, and invoice collection.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: false,
+      canViewCosting: false,
+      canViewRevenue: true,
+      canModifyRecords: true,
+      canEditPricing: true,
+      canManageBookings: true,
+      canManageRecipes: false,
+      canLogChefUsage: false,
+      canManageInventory: false,
+      canGenerateInvoices: true,
+      canAccessBackups: false,
+      canManageUsers: false,
+      canManageMarketing: false,
+      canApproveUnlocks: false,
+    },
+  },
+  {
+    id: 'role_executive_chef',
+    name: 'Executive Chef',
+    baseRole: 'executive_chef',
+    description: 'Kitchen recipes, portion costing calculators, and FIFO ingredient usage logging after catered banquets.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: false,
+      canViewCosting: true,
+      canViewRevenue: false,
+      canModifyRecords: true,
+      canEditPricing: false,
+      canManageBookings: false,
+      canManageRecipes: true,
+      canLogChefUsage: true,
+      canManageInventory: false,
+      canGenerateInvoices: false,
+      canAccessBackups: false,
+      canManageUsers: false,
+      canManageMarketing: false,
+      canApproveUnlocks: false,
+    },
+  },
+  {
+    id: 'role_accounts_executive',
+    name: 'Accounts Executive',
+    baseRole: 'accounts_executive',
+    description: 'FIFO purchasing rate costing for Chef-finished events, hall-only fixed costing, GL reports, and invoices.',
+    isSystem: true,
+    permissions: {
+      canViewProfits: true,
+      canViewCosting: true,
+      canViewRevenue: true,
+      canModifyRecords: false,
+      canEditPricing: true,
+      canManageBookings: false,
+      canManageRecipes: false,
+      canLogChefUsage: false,
+      canManageInventory: false,
+      canGenerateInvoices: false,
+      canAccessBackups: false,
+      canManageUsers: false,
+      canManageMarketing: false,
+      canApproveUnlocks: false,
+    },
+  },
+];
 
 // Safe getItem with fallback & container-type validation
 function loadFromStorage<T>(key: string, fallback: T): T {
@@ -115,38 +259,547 @@ export function decryptPayload<T>(encryptedJson: string): T {
 }
 
 export class AppStorage {
+  static canManageRolesAndAccounts(actor?: UserProfile | null): boolean {
+    if (!actor || actor.isActive === false) return false;
+    return (
+      (actor.role === 'general_manager' || actor.role === 'marketing_executive') &&
+      Boolean(actor.permissions?.canManageUsers)
+    );
+  }
+
+  private static normalizeUsername(raw?: string, fallbackName?: string, fallbackEmail?: string): string {
+    const candidate = (raw || fallbackEmail?.split('@')[0] || fallbackName || 'staff')
+      .trim()
+      .replace(/^@+/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '.')
+      .replace(/^\.+|\.+$/g, '');
+    return candidate.length >= 3 ? candidate.slice(0, 32) : `${candidate || 'staff'}_user`.slice(0, 32);
+  }
+
+  private static normalizeUserProfile(u: UserProfile): UserProfile {
+    const defaultRole = DEFAULT_ROLE_DEFINITIONS.find(r => r.baseRole === u.role);
+    const matchedInit = INITIAL_USERS.find(init => init.id === u.id);
+    const resolvedUsername = u.username
+      ? this.normalizeUsername(u.username)
+      : matchedInit?.username || this.normalizeUsername(undefined, u.name, u.email);
+    const hasPassword = Boolean(u.passwordHash);
+    return {
+      ...u,
+      username: resolvedUsername,
+      hasPassword,
+      isActive: u.isActive !== false,
+      customRoleId: u.customRoleId || defaultRole?.id,
+      customRoleName: u.customRoleName || defaultRole?.name,
+      permissions: {
+        ...(defaultRole?.permissions || INITIAL_USERS[2].permissions),
+        ...(u.permissions || {}),
+      },
+    };
+  }
+
   static getUsers(): UserProfile[] {
+    let hasStoredUsers = false;
+    try {
+      hasStoredUsers = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.USERS));
+    } catch {
+      hasStoredUsers = false;
+    }
+
+    const deletedIds = new Set(loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USER_IDS, []));
     const rawUsers = loadFromStorage<UserProfile[]>(STORAGE_KEYS.USERS, INITIAL_USERS)
       .filter((u): u is UserProfile => Boolean(u && typeof u === 'object' && typeof u.id === 'string'));
-    const initialMap = new Map(INITIAL_USERS.map(u => [u.id, u]));
+
+    if (!hasStoredUsers) {
+      const seeded = INITIAL_USERS.map(u => this.normalizeUserProfile(u));
+      saveToStorage(STORAGE_KEYS.USERS, seeded);
+      return seeded;
+    }
+
     const existingIds = new Set(rawUsers.map(u => u.id));
-    const missing = INITIAL_USERS.filter(u => !existingIds.has(u.id));
-    const combined = [...rawUsers, ...missing];
-    
-    return combined.map(u => {
-      const init = initialMap.get(u.id);
-      if (!init) return u;
-      return {
-        ...u,
-        name: init.name,
-        role: init.role,
-        title: init.title,
-        email: init.email,
-        avatar: init.avatar,
-        permissions: { ...init.permissions },
-      };
+    const missingInitials = INITIAL_USERS.filter(u => !existingIds.has(u.id) && !deletedIds.has(u.id));
+    const combined = [...rawUsers, ...missingInitials].map(u => this.normalizeUserProfile(u));
+    if (missingInitials.length > 0) {
+      saveToStorage(STORAGE_KEYS.USERS, combined);
+    }
+    return combined;
+  }
+
+  static setUsers(users: UserProfile[]): void {
+    saveToStorage(STORAGE_KEYS.USERS, users.map(u => this.normalizeUserProfile(u)));
+  }
+
+  static getRoles(): RoleDefinition[] {
+    let hasStoredRoles = false;
+    try {
+      hasStoredRoles = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.ROLES));
+    } catch {
+      hasStoredRoles = false;
+    }
+
+    const loaded = loadFromStorage<RoleDefinition[]>(STORAGE_KEYS.ROLES, DEFAULT_ROLE_DEFINITIONS)
+      .filter((r): r is RoleDefinition => Boolean(r && typeof r === 'object' && typeof r.id === 'string' && typeof r.name === 'string'));
+
+    if (!hasStoredRoles || loaded.length === 0) {
+      saveToStorage(STORAGE_KEYS.ROLES, DEFAULT_ROLE_DEFINITIONS);
+      return DEFAULT_ROLE_DEFINITIONS;
+    }
+
+    const existingIds = new Set(loaded.map(r => r.id));
+    const missingDefaults = DEFAULT_ROLE_DEFINITIONS.filter(r => !existingIds.has(r.id));
+    if (missingDefaults.length > 0) {
+      const merged = [...missingDefaults, ...loaded];
+      saveToStorage(STORAGE_KEYS.ROLES, merged);
+      return merged;
+    }
+    return loaded;
+  }
+
+  static setRoles(roles: RoleDefinition[]): void {
+    saveToStorage(STORAGE_KEYS.ROLES, roles);
+  }
+
+  static saveRoleDefinition(
+    input: {
+      id?: string;
+      name: string;
+      baseRole: UserRole;
+      description: string;
+      permissions: UserProfile['permissions'];
+    },
+    actor: UserProfile
+  ): { success: boolean; role?: RoleDefinition; error?: string } {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can create or edit roles.' };
+    }
+
+    const trimmedName = input.name.trim();
+    if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 60) {
+      return { success: false, error: 'Role name must be between 2 and 60 characters.' };
+    }
+
+    const trimmedDesc = (input.description || '').trim().slice(0, 240);
+    const roles = this.getRoles();
+    const existing = input.id ? roles.find(r => r.id === input.id) : undefined;
+    const duplicateName = roles.some(
+      r => r.id !== input.id && r.name.trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (duplicateName) {
+      return { success: false, error: `A role named "${trimmedName}" already exists.` };
+    }
+
+    // Prevent stripping user-management rights from the actor's currently assigned role
+    const actorUsers = this.getUsers();
+    const actorUsesThisRole = existing && actor.customRoleId === existing.id;
+    if (actorUsesThisRole && !input.permissions.canManageUsers) {
+      return { success: false, error: 'You cannot remove User & Role Management permission from your own active role.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const savedRole: RoleDefinition = {
+      id: existing ? existing.id : `role_custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: existing?.isSystem ? existing.name : trimmedName,
+      baseRole: existing?.isSystem ? existing.baseRole : input.baseRole,
+      description: trimmedDesc || 'Custom hotel staff role',
+      isSystem: Boolean(existing?.isSystem),
+      permissions: { ...input.permissions },
+      createdBy: existing?.createdBy || actor.name,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextRoles = existing
+      ? roles.map(r => (r.id === savedRole.id ? savedRole : r))
+      : [...roles, savedRole];
+    this.setRoles(nextRoles);
+
+    // Sync updated role metadata & permissions to all assigned staff accounts
+    const updatedUsers = actorUsers.map(u => {
+      if (u.customRoleId === savedRole.id) {
+        return this.normalizeUserProfile({
+          ...u,
+          role: savedRole.baseRole,
+          customRoleName: savedRole.name,
+          permissions: { ...savedRole.permissions },
+          updatedAt: nowIso,
+        });
+      }
+      return u;
     });
+    this.setUsers(updatedUsers);
+
+    const activeUser = this.getActiveUser();
+    const refreshedActive = updatedUsers.find(u => u.id === activeUser.id);
+    if (refreshedActive) {
+      this.setActiveUser(refreshedActive);
+    }
+
+    this.addAuditLog(
+      existing ? 'Updated Staff Role' : 'Created Custom Role',
+      `${existing ? 'Updated' : 'Created'} role "${savedRole.name}" (workspace: ${savedRole.baseRole.replace(/_/g, ' ')}) by ${actor.name}.`,
+      'Security',
+      actor
+    );
+
+    return { success: true, role: savedRole };
+  }
+
+  static deleteRoleDefinition(
+    roleId: string,
+    actor: UserProfile
+  ): { success: boolean; error?: string } {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can delete roles.' };
+    }
+    const roles = this.getRoles();
+    const target = roles.find(r => r.id === roleId);
+    if (!target) {
+      return { success: false, error: 'Role not found.' };
+    }
+    if (target.isSystem) {
+      return { success: false, error: 'Built-in system roles cannot be deleted.' };
+    }
+    const assignedUsers = this.getUsers().filter(u => u.customRoleId === roleId);
+    if (assignedUsers.length > 0) {
+      return {
+        success: false,
+        error: `Reassign ${assignedUsers.length} active/inactive account(s) using "${target.name}" before deleting this role.`,
+      };
+    }
+
+    this.setRoles(roles.filter(r => r.id !== roleId));
+    this.addAuditLog(
+      'Deleted Custom Role',
+      `Deleted custom role "${target.name}" by ${actor.name}.`,
+      'Security',
+      actor
+    );
+    return { success: true };
+  }
+
+  private static countOtherActiveManagers(users: UserProfile[], excludeUserId: string): number {
+    return users.filter(
+      u =>
+        u.id !== excludeUserId &&
+        u.isActive !== false &&
+        (u.role === 'general_manager' || u.role === 'marketing_executive') &&
+        Boolean(u.permissions?.canManageUsers)
+    ).length;
+  }
+
+  static async saveUserAccount(
+    input: {
+      id?: string;
+      name: string;
+      title: string;
+      username: string;
+      roleId: string;
+      password?: string;
+      isActive?: boolean;
+      permissions?: UserProfile['permissions'];
+    },
+    actor: UserProfile
+  ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can manage staff accounts.' };
+    }
+
+    const name = input.name.trim();
+    const title = input.title.trim();
+    const username = input.username.trim().replace(/^@+/, '').toLowerCase();
+    if (!name || name.length < 2 || name.length > 80) {
+      return { success: false, error: 'Full name must be between 2 and 80 characters.' };
+    }
+    if (!title || title.length < 2 || title.length > 90) {
+      return { success: false, error: 'Job title must be between 2 and 90 characters.' };
+    }
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      return {
+        success: false,
+        error: 'Username must be 3 to 32 characters (letters, numbers, dots, underscores, or hyphens).',
+      };
+    }
+
+    const roles = this.getRoles();
+    const selectedRole = roles.find(r => r.id === input.roleId);
+    if (!selectedRole) {
+      return { success: false, error: 'Please select a valid role template.' };
+    }
+
+    const users = this.getUsers();
+    const existing = input.id ? users.find(u => u.id === input.id) : undefined;
+    if (users.some(u => u.id !== input.id && u.username.trim().toLowerCase() === username)) {
+      return { success: false, error: `Username "@${username}" is already taken.` };
+    }
+
+    const nextIsActive = input.isActive !== false;
+    const nextPermissions: UserProfile['permissions'] = {
+      ...selectedRole.permissions,
+      ...(input.permissions || {}),
+    };
+
+    const rawPassword = input.password ?? '';
+    if (!existing && rawPassword.length < 6) {
+      return { success: false, error: 'Password must be at least 6 characters when creating a new account.' };
+    }
+    if (rawPassword.length > 0 && (rawPassword.length < 6 || rawPassword.length > 128)) {
+      return { success: false, error: 'Password must be between 6 and 128 characters.' };
+    }
+
+    // Prevent self-lockout or removing the final active GM/Marketing account manager
+    if (existing) {
+      if (existing.id === actor.id) {
+        if (!nextIsActive) {
+          return { success: false, error: 'You cannot deactivate your own currently active session.' };
+        }
+        if (
+          (selectedRole.baseRole !== 'general_manager' && selectedRole.baseRole !== 'marketing_executive') ||
+          !nextPermissions.canManageUsers
+        ) {
+          return { success: false, error: 'You cannot strip your own active Role & Account Management access.' };
+        }
+      }
+
+      const willRemainManager =
+        nextIsActive &&
+        (selectedRole.baseRole === 'general_manager' || selectedRole.baseRole === 'marketing_executive') &&
+        Boolean(nextPermissions.canManageUsers);
+
+      if (!willRemainManager && this.countOtherActiveManagers(users, existing.id) === 0) {
+        return { success: false, error: 'At least one active General Manager or Marketing Executive with user-management rights must remain.' };
+      }
+    }
+
+    const nextPasswordHash = rawPassword.length >= 6
+      ? await hashPassword(rawPassword)
+      : existing?.passwordHash;
+
+    const nowIso = new Date().toISOString();
+    const savedUser: UserProfile = this.normalizeUserProfile({
+      id: existing ? existing.id : `user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      username,
+      title,
+      avatar: existing?.avatar || '',
+      passwordHash: nextPasswordHash,
+      hasPassword: Boolean(nextPasswordHash),
+      role: selectedRole.baseRole,
+      customRoleId: selectedRole.id,
+      customRoleName: selectedRole.name,
+      isActive: nextIsActive,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+      permissions: nextPermissions,
+    });
+
+    const nextUsers = existing
+      ? users.map(u => (u.id === savedUser.id ? savedUser : u))
+      : [...users, savedUser];
+    this.setUsers(nextUsers);
+
+    // Ensure removed ID list doesn't block a recreated ID
+    const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USER_IDS, []).filter(id => id !== savedUser.id);
+    saveToStorage(STORAGE_KEYS.DELETED_USER_IDS, deletedIds);
+
+    const activeUser = this.getActiveUser();
+    if (activeUser.id === savedUser.id) {
+      this.setActiveUser(savedUser);
+    }
+
+    this.addAuditLog(
+      existing ? 'Updated Staff Account' : 'Created Staff Account',
+      `${existing ? 'Updated' : 'Created'} account "${savedUser.name}" (@${savedUser.username}) with role "${selectedRole.name}" (${savedUser.isActive ? 'Active' : 'Inactive'}) by ${actor.name}.`,
+      'Security',
+      actor
+    );
+
+    return { success: true, user: savedUser };
+  }
+
+  static async authenticateUser(
+    usernameInput: string,
+    passwordInput: string
+  ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+    const cleanUsername = usernameInput.trim().replace(/^@+/, '').toLowerCase();
+    if (!cleanUsername || !passwordInput) {
+      return { success: false, error: 'Please enter both username and password.' };
+    }
+
+    const users = this.getUsers();
+    const target = users.find(u => u.username.trim().toLowerCase() === cleanUsername);
+    if (!target) {
+      return { success: false, error: 'Invalid username or password.' };
+    }
+    if (target.isActive === false) {
+      return { success: false, error: 'This account is currently inactive. Contact General Manager or Marketing.' };
+    }
+    if (!target.passwordHash) {
+      return {
+        success: false,
+        error: `No password has been set for @${target.username} yet. Set a password in Roles & Accounts first.`,
+      };
+    }
+
+    const matches = await verifyPassword(passwordInput, target.passwordHash);
+    if (!matches) {
+      this.addAuditLog(
+        'Failed Sign-In Attempt',
+        `Rejected invalid password attempt for username @${target.username}.`,
+        'Security',
+        target
+      );
+      return { success: false, error: 'Invalid username or password.' };
+    }
+
+    return { success: true, user: target };
+  }
+
+  static assignUserRole(
+    userId: string,
+    roleId: string,
+    actor: UserProfile
+  ): { success: boolean; user?: UserProfile; error?: string } {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can assign roles.' };
+    }
+    const users = this.getUsers();
+    const target = users.find(u => u.id === userId);
+    if (!target) {
+      return { success: false, error: 'Staff account not found.' };
+    }
+    const roleDef = this.getRoles().find(r => r.id === roleId);
+    if (!roleDef) {
+      return { success: false, error: 'Selected role was not found.' };
+    }
+
+    if (
+      target.id === actor.id &&
+      ((roleDef.baseRole !== 'general_manager' && roleDef.baseRole !== 'marketing_executive') ||
+        !roleDef.permissions.canManageUsers)
+    ) {
+      return { success: false, error: 'Switch to another admin account before changing your own active role to a non-manager role.' };
+    }
+
+    const willRemainManager =
+      target.isActive !== false &&
+      (roleDef.baseRole === 'general_manager' || roleDef.baseRole === 'marketing_executive') &&
+      Boolean(roleDef.permissions.canManageUsers);
+
+    if (!willRemainManager && this.countOtherActiveManagers(users, target.id) === 0) {
+      return { success: false, error: 'At least one active General Manager or Marketing Executive with user-management access must remain.' };
+    }
+
+    const updatedUser = this.normalizeUserProfile({
+      ...target,
+      role: roleDef.baseRole,
+      customRoleId: roleDef.id,
+      customRoleName: roleDef.name,
+      permissions: { ...roleDef.permissions },
+      updatedAt: new Date().toISOString(),
+    });
+
+    const nextUsers = users.map(u => (u.id === userId ? updatedUser : u));
+    this.setUsers(nextUsers);
+
+    const activeUser = this.getActiveUser();
+    if (activeUser.id === updatedUser.id) {
+      this.setActiveUser(updatedUser);
+    }
+
+    this.addAuditLog(
+      'Assigned Staff Role',
+      `Assigned role "${roleDef.name}" (${roleDef.baseRole.replace(/_/g, ' ')}) to ${updatedUser.name} by ${actor.name}.`,
+      'Security',
+      actor
+    );
+
+    return { success: true, user: updatedUser };
+  }
+
+  static toggleUserActiveStatus(
+    userId: string,
+    isActive: boolean,
+    actor: UserProfile
+  ): { success: boolean; error?: string } {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can manage account status.' };
+    }
+    const users = this.getUsers();
+    const target = users.find(u => u.id === userId);
+    if (!target) {
+      return { success: false, error: 'Account not found.' };
+    }
+    if (!isActive && target.id === actor.id) {
+      return { success: false, error: 'You cannot deactivate your own active session.' };
+    }
+    if (!isActive && this.countOtherActiveManagers(users, target.id) === 0) {
+      return { success: false, error: 'Cannot deactivate the last active GM/Marketing account manager.' };
+    }
+
+    const updated = users.map(u =>
+      u.id === userId
+        ? this.normalizeUserProfile({ ...u, isActive, updatedAt: new Date().toISOString() })
+        : u
+    );
+    this.setUsers(updated);
+
+    this.addAuditLog(
+      isActive ? 'Reactivated Staff Account' : 'Deactivated Staff Account',
+      `${isActive ? 'Reactivated' : 'Deactivated'} staff account "${target.name}" (@${target.username}) by ${actor.name}.`,
+      'Security',
+      actor
+    );
+    return { success: true };
+  }
+
+  static deleteUserAccount(
+    userId: string,
+    actor: UserProfile
+  ): { success: boolean; error?: string } {
+    if (!this.canManageRolesAndAccounts(actor)) {
+      return { success: false, error: 'Only General Manager or Marketing Executive can remove accounts.' };
+    }
+    const users = this.getUsers();
+    const target = users.find(u => u.id === userId);
+    if (!target) {
+      return { success: false, error: 'Account not found.' };
+    }
+    if (target.id === actor.id) {
+      return { success: false, error: 'You cannot remove your own currently signed-in account.' };
+    }
+    if (this.countOtherActiveManagers(users, target.id) === 0) {
+      return { success: false, error: 'Cannot remove the last active GM/Marketing account manager.' };
+    }
+
+    this.setUsers(users.filter(u => u.id !== userId));
+    const deletedIds = Array.from(new Set([...loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USER_IDS, []), userId]));
+    saveToStorage(STORAGE_KEYS.DELETED_USER_IDS, deletedIds);
+
+    this.addAuditLog(
+      'Removed Staff Account',
+      `Removed staff account "${target.name}" (@${target.username}) by ${actor.name}.`,
+      'Security',
+      actor
+    );
+    return { success: true };
   }
 
   static getActiveUser(): UserProfile {
     const user = loadFromStorage<UserProfile | null>(STORAGE_KEYS.ACTIVE_USER, INITIAL_USERS[1]); // Default to Abhishek Kumar (GM)
     const users = this.getUsers();
+    const activeUsers = users.filter(u => u.isActive !== false);
     const activeId = user && typeof user === 'object' && typeof user.id === 'string' ? user.id : undefined;
-    return users.find(u => u.id === activeId) || users.find(u => u.id === 'user_gm') || users[0] || INITIAL_USERS[1];
+    return (
+      activeUsers.find(u => u.id === activeId) ||
+      activeUsers.find(u => u.id === 'user_gm') ||
+      activeUsers[0] ||
+      users[0] ||
+      this.normalizeUserProfile(INITIAL_USERS[1])
+    );
   }
 
   static setActiveUser(user: UserProfile): void {
-    saveToStorage(STORAGE_KEYS.ACTIVE_USER, user);
+    saveToStorage(STORAGE_KEYS.ACTIVE_USER, this.normalizeUserProfile(user));
   }
 
   static getHalls(): BanquetHall[] {
@@ -1140,12 +1793,13 @@ export class AppStorage {
       details,
       category,
     };
-    saveToStorage(STORAGE_KEYS.AUDIT_LOGS, [newLog, ...logs].slice(0, 50));
+    saveToStorage(STORAGE_KEYS.AUDIT_LOGS, [newLog, ...logs].slice(0, 100));
   }
 
   static createEncryptedBackup(initiator: string): BackupRecord {
     const fullState = {
       users: this.getUsers(),
+      roles: this.getRoles(),
       halls: this.getHalls(),
       ingredients: this.getIngredients(),
       recipes: this.getRecipes(),
@@ -1185,6 +1839,7 @@ export class AppStorage {
       exportedAt: new Date().toISOString(),
       system: 'Crystal Plaza Banquets Hotel Suite v2.4',
       users: this.getUsers(),
+      roles: this.getRoles(),
       halls: this.getHalls(),
       ingredients: this.getIngredients(),
       recipes: this.getRecipes(),
@@ -1208,6 +1863,8 @@ export class AppStorage {
         payloadData = JSON.parse(jsonContent);
       }
 
+      if (payloadData.roles) this.setRoles(payloadData.roles);
+      if (payloadData.users) this.setUsers(payloadData.users);
       if (payloadData.halls) this.setHalls(payloadData.halls);
       if (payloadData.ingredients) this.setIngredients(payloadData.ingredients);
       if (payloadData.recipes) this.setRecipes(payloadData.recipes);

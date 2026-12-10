@@ -43,6 +43,7 @@ import { GmPendingTracker } from './components/GmPendingTracker';
 import { GmOversightHub } from './components/GmOversightHub';
 import { GmBoardPackPdfModal } from './components/GmBoardPackPdfModal';
 import { RoomServiceCostingManager } from './components/RoomServiceCostingManager';
+import { RoleAccountManager } from './components/RoleAccountManager';
 import { 
   Building2, 
   Calendar, 
@@ -147,12 +148,16 @@ export default function App() {
   const unreadCount = relevantNotifications.filter(n => !n.isRead).length;
 
   const handleSwitchUser = (user: UserProfile) => {
+    if (user.isActive === false) return;
     setCurrentUser(user);
     AppStorage.setActiveUser(user);
 
     // Enforce clean role workspace boundaries matching Navbar
     if (user.role === 'general_manager') {
-      if (!['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'backups'].includes(activeTab)) {
+      const gmAllowed = user.permissions?.canManageUsers
+        ? ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'roles_accounts', 'backups']
+        : ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'backups'];
+      if (!gmAllowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'executive_chef') {
@@ -171,14 +176,17 @@ export default function App() {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'marketing_executive') {
-      if (!['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'].includes(activeTab)) {
+      const mktAllowed = user.permissions?.canManageUsers
+        ? ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'roles_accounts', 'backups']
+        : ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'];
+      if (!mktAllowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
     }
 
     AppStorage.addAuditLog(
       'User Switched Role Profile',
-      `Switched active session to ${user.name} (${user.role.toUpperCase()})`,
+      `Switched active session to ${user.name} (${(user.customRoleName || user.role).toUpperCase()})`,
       'Security',
       user
     );
@@ -945,18 +953,30 @@ export default function App() {
                   : 'bg-purple-50 text-purple-900 border-purple-200'
               }`}>
                 <span className="xl:hidden">
-                  {currentUser.role === 'general_manager' && 'GM · Read Only'}
-                  {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && 'Supervisor · Ops'}
-                  {currentUser.role === 'executive_chef' && 'Chef · Kitchen'}
-                  {currentUser.role === 'accounts_executive' && 'Accounts · Finance'}
-                  {currentUser.role === 'marketing_executive' && 'Marketing · Growth'}
+                  {currentUser.customRoleName
+                    ? currentUser.customRoleName
+                    : (
+                      <>
+                        {currentUser.role === 'general_manager' && 'GM · Read Only'}
+                        {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && 'Supervisor · Ops'}
+                        {currentUser.role === 'executive_chef' && 'Chef · Kitchen'}
+                        {currentUser.role === 'accounts_executive' && 'Accounts · Finance'}
+                        {currentUser.role === 'marketing_executive' && 'Marketing · Growth'}
+                      </>
+                    )}
                 </span>
                 <span className="hidden xl:inline">
-                  {currentUser.role === 'general_manager' && 'GM · Executive Reports (Read Only)'}
-                  {(currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager') && 'Supervisor (Francis · Bookings & Ops)'}
-                  {currentUser.role === 'executive_chef' && 'Chef (Karim · Kitchen & Costing)'}
-                  {currentUser.role === 'accounts_executive' && 'Accounts (Arun · Prices & Financials)'}
-                  {currentUser.role === 'marketing_executive' && 'Marketing (Betselot · Leads & ROAS)'}
+                  {currentUser.name} · {currentUser.customRoleName || (
+                    currentUser.role === 'general_manager'
+                      ? 'General Manager (Read Only)'
+                      : currentUser.role === 'fnb_supervisor' || currentUser.role === 'banquet_manager'
+                      ? 'Supervisor · Bookings & Ops'
+                      : currentUser.role === 'executive_chef'
+                      ? 'Chef · Kitchen & Costing'
+                      : currentUser.role === 'accounts_executive'
+                      ? 'Accounts · Prices & Financials'
+                      : 'Marketing · Leads & ROAS'
+                  )}
                 </span>
               </div>
             </div>
@@ -1374,6 +1394,14 @@ export default function App() {
                 onSaveMarketingReportsBatch={handleSaveMarketingReportsBatch}
                 onRestoreMarketingReports={handleRestoreMarketingReports}
                 onOpenBoardPack={() => setBoardPackModalOpen(true)}
+              />
+            )}
+
+            {activeTab === 'roles_accounts' && (
+              <RoleAccountManager
+                allUsers={allUsers}
+                currentUser={currentUser}
+                onRefreshState={refreshAllState}
               />
             )}
 

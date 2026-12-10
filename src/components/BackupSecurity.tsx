@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { BackupRecord, AuditLog, UserProfile, UserRole, BookingEvent } from '../types';
 import { AppStorage } from '../services/storage';
+import { RoleAccountManager } from './RoleAccountManager';
 
 interface BackupSecurityProps {
   backups: BackupRecord[];
@@ -398,7 +399,7 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
                     : 'text-[#3D5A4E] hover:text-[#192A24]'
                 }`}
               >
-                RBAC Access Roles
+                Roles &amp; Accounts
               </button>
             </>
           )}
@@ -1045,80 +1046,12 @@ export const BackupSecurity: React.FC<BackupSecurityProps> = ({
       )}
 
       {isGM && activeSubTab === 'users_rbac' && (
-        <div className="bg-white border border-[#E2ECE7] rounded-3xl p-6 shadow-sm space-y-6">
-          <div>
-            <h3 className="font-extrabold text-[#192A24] text-base">Role-Based Access Control (RBAC) Matrix</h3>
-            <p className="text-xs text-[#5A6F66]">
-              Granular permission enforcement across General Management, Banquet Sales, Executive Chefs, and Accounts.
-            </p>
-          </div>
-
-          <div className="border border-[#E2ECE7] rounded-2xl overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#F8FAF9] text-[#5A6F66] border-b border-[#E2ECE7] font-bold uppercase tracking-wider text-[10px]">
-                  <tr>
-                    <th className="py-3 px-4">Role & User Profile</th>
-                    <th className="py-3 px-4 text-center">View Profit %</th>
-                    <th className="py-3 px-4 text-center">Manage Bookings</th>
-                    <th className="py-3 px-4 text-center text-amber-900 font-extrabold">Enter Ingredients & Usage (Chef Only)</th>
-                    <th className="py-3 px-4 text-center">Food Inventory</th>
-                    <th className="py-3 px-4 text-center">Issue Invoices</th>
-                    <th className="py-3 px-4 text-center">Cloud Backups</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E2ECE7]">
-                  {allUsers.map(user => (
-                    <tr key={user.id} className="hover:bg-[#F6FAF8] transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center space-x-2.5">
-                          {user.avatar && user.avatar.trim() ? (
-                            <img src={user.avatar} alt={user.name} className="w-8 h-8 rounded-full object-cover border border-[#D5E5DE]" />
-                          ) : (
-                            <div
-                              className="w-8 h-8 rounded-full bg-[#E8F5EE] text-[#236B50] border border-[#D5E5DE] flex items-center justify-center font-extrabold text-xs shrink-0"
-                              aria-label={user.name}
-                            >
-                              {user.name
-                                .split(' ')
-                                .map(part => part[0])
-                                .filter(Boolean)
-                                .slice(0, 2)
-                                .join('')
-                                .toUpperCase()}
-                            </div>
-                          )}
-                          <div>
-                            <div className="font-bold text-[#192A24]">{user.name}</div>
-                            <div className="text-[11px] text-[#5A6F66]">{user.title}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canViewProfits ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canManageBookings ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canLogChefUsage ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canManageInventory ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canGenerateInvoices ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {user.permissions.canAccessBackups ? <span className="text-[#236B50] font-bold">✓</span> : <span className="text-slate-300">-</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <RoleAccountManager
+          allUsers={allUsers}
+          currentUser={currentUser}
+          onRefreshState={onRefreshState}
+          embedded
+        />
       )}
     </div>
   );

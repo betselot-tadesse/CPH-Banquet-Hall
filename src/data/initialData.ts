@@ -5,11 +5,10 @@ export const INITIAL_USERS: UserProfile[] = [
   {
     id: 'user_marketing',
     name: 'Betselot',
+    username: 'betselot',
     role: 'marketing_executive',
     title: 'Marketing Executive & Growth Lead',
-    email: 'betselot.marketing@crystalplazahotel.com',
     avatar: '',
-    pin: '5678',
     permissions: {
       canViewProfits: true,
       canViewRevenue: true,
@@ -29,11 +28,10 @@ export const INITIAL_USERS: UserProfile[] = [
   {
     id: 'user_gm',
     name: 'Abhishek Kumar',
+    username: 'abhishek',
     role: 'general_manager',
     title: 'General Manager & Managing Director',
-    email: 'abhishek.kumar@crystalplazahotel.com',
     avatar: '',
-    pin: '1234',
     permissions: {
       canViewProfits: true,
       canViewCosting: true,
@@ -53,11 +51,10 @@ export const INITIAL_USERS: UserProfile[] = [
   {
     id: 'user_fnb',
     name: 'F&B Supervisor',
+    username: 'supervisor',
     role: 'fnb_supervisor',
     title: 'F&B Supervisor & Banquet Lead',
-    email: 'fnb.supervisor@crystalplazahotel.com',
     avatar: '',
-    pin: '3456',
     permissions: {
       canViewProfits: false,   // Supervisor cannot see costing and financials!
       canViewCosting: false,   // Strictly hidden/restricted
@@ -77,11 +74,10 @@ export const INITIAL_USERS: UserProfile[] = [
   {
     id: 'user_chef',
     name: 'Executive Chef',
+    username: 'chef',
     role: 'executive_chef',
     title: 'Executive Head Chef',
-    email: 'executive.chef@crystalplazahotel.com',
     avatar: '',
-    pin: '2345',
     permissions: {
       canViewProfits: false,   // Chef cannot see revenue, income, net profit!
       canViewCosting: true,    // Chef views scheduled banquets, enters quantities, views recipe/ingredient costing
@@ -101,11 +97,10 @@ export const INITIAL_USERS: UserProfile[] = [
   {
     id: 'user_accounts',
     name: 'Accounts',
+    username: 'accounts',
     role: 'accounts_executive',
     title: 'Accounts & Purchasing Costing Executive',
-    email: 'accounts@crystalplazahotel.com',
     avatar: '',
-    pin: '4567',
     permissions: {
       canViewProfits: true,      // Accounts views banquets & financials
       canViewCosting: true,      // Costing-only edit access (purchasing unit prices & FIFO GL posting)

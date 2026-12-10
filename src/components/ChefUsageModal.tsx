@@ -40,11 +40,10 @@ export const ChefUsageModal: React.FC<ChefUsageModalProps> = ({
   currentUser = {
     id: 'user_chef',
     name: 'Executive Chef',
+    username: 'chef',
     role: 'executive_chef',
     title: 'Executive Head Chef',
-    email: 'executive.chef@crystalplazahotel.com',
     avatar: '',
-    pin: '2345',
     permissions: {
       canViewProfits: true,
       canEditPricing: false,
