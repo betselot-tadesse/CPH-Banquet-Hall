@@ -35,6 +35,8 @@ export function getLiveTodayInfo(): {
   todayStr: string;
   currentMonthStr: string;
   currentMonthLabel: string;
+  previousMonthStr: string;
+  previousMonthLabel: string;
   todayDisplayStr: string;
   currentYearStr: string;
   currentMonthShort: string;
@@ -51,6 +53,13 @@ export function getLiveTodayInfo(): {
   const currentMonthStr = `${y}-${m}`;
   const currentYearStr = String(y);
   const currentMonthLabel = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+  const prevMonthDate = new Date(y, monthIdx - 1, 1);
+  const prevY = prevMonthDate.getFullYear();
+  const prevM = String(prevMonthDate.getMonth() + 1).padStart(2, '0');
+  const previousMonthStr = `${prevY}-${prevM}`;
+  const previousMonthLabel = prevMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
   const currentMonthShort = now.toLocaleDateString('en-US', { month: 'short' });
   const todayDisplayStr = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const daysInCurrentMonth = new Date(y, monthIdx + 1, 0).getDate();
@@ -70,6 +79,8 @@ export function getLiveTodayInfo(): {
     todayStr,
     currentMonthStr,
     currentMonthLabel,
+    previousMonthStr,
+    previousMonthLabel,
     todayDisplayStr,
     currentYearStr,
     currentMonthShort,

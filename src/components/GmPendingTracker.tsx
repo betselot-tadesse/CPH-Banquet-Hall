@@ -77,7 +77,13 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
   onOpenA4Sheet,
   onNavigate,
 }) => {
-  const { todayStr, currentMonthStr, currentMonthLabel, todayDisplayStr } = getLiveTodayInfo();
+  const {
+    todayStr,
+    currentMonthLabel,
+    previousMonthStr,
+    previousMonthLabel,
+    todayDisplayStr,
+  } = getLiveTodayInfo();
   const [filterView, setFilterView] = useState<FilterView>('pending');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -308,13 +314,14 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
       });
   }, [bookings, todayStr]);
 
-  // Marketing Meta Report Tracking across active booking months + current month
+  // Marketing Meta Report Tracking: monthly Meta Ads report is generated after a month closes
+  // (e.g. during December, November's report is the active due report)
   const marketingStatus = useMemo(() => {
-    const activeMonthsSet = new Set<string>([currentMonthStr]);
+    const activeMonthsSet = new Set<string>([previousMonthStr]);
     bookings.forEach((b) => {
       if (b.status !== 'cancelled' && b.eventDate && b.eventDate.length >= 7) {
         const mk = b.eventDate.substring(0, 7);
-        if (mk <= currentMonthStr) activeMonthsSet.add(mk);
+        if (mk <= previousMonthStr) activeMonthsSet.add(mk);
       }
     });
 
@@ -351,7 +358,7 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
       });
 
     const missingMonths = monthAuditList.filter((m) => !m.isGenerated);
-    const currentMonthAudit = monthAuditList.find((m) => m.monthKey === currentMonthStr);
+    const dueMonthAudit = monthAuditList.find((m) => m.monthKey === previousMonthStr);
     const openLeads = banquetLeads.filter(
       (l) => l.stage !== 'converted_won' && l.stage !== 'lost'
     );
@@ -362,11 +369,11 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
     return {
       monthAuditList,
       missingMonths,
-      isCurrentMonthGenerated: Boolean(currentMonthAudit?.isGenerated),
+      isDueMonthGenerated: Boolean(dueMonthAudit?.isGenerated),
       openLeadsCount: openLeads.length,
       urgentLeadsCount: urgentLeads.length,
     };
-  }, [bookings, marketingReports, currentMonthStr, banquetLeads]);
+  }, [bookings, marketingReports, previousMonthStr, banquetLeads]);
 
   // Role & Overview KPI Counters
   const counts = useMemo(() => {
@@ -671,9 +678,11 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
             </span>
           </div>
           <p className="text-xs text-[#3D5A4E] leading-relaxed">
-            {marketingStatus.isCurrentMonthGenerated
-              ? `${currentMonthLabel} Meta report is generated. ${marketingStatus.openLeadsCount} open CRM leads in pipeline.`
-              : `Marketing needs to generate the ${currentMonthLabel} Meta Ads report (${marketingStatus.missingMonths.length} month(s) missing).`}
+            {marketingStatus.isDueMonthGenerated && marketingStatus.missingMonths.length === 0
+              ? `${previousMonthLabel} Meta report is generated. ${marketingStatus.openLeadsCount} open CRM leads in pipeline.`
+              : !marketingStatus.isDueMonthGenerated
+              ? `Marketing needs to generate the ${previousMonthLabel} Meta Ads report (${marketingStatus.missingMonths.length} month(s) missing).`
+              : `${previousMonthLabel} Meta report is generated; ${marketingStatus.missingMonths.length} earlier active month(s) missing.`}
           </p>
           <div className="text-[11px] font-bold text-[#236B50] flex items-center justify-between pt-2 border-t border-[#E2ECE7]">
             <span>{marketingStatus.openLeadsCount} open leads</span>
@@ -693,10 +702,10 @@ export const GmPendingTracker: React.FC<GmPendingTrackerProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-[#192A24]">
-              Marketing Meta Ads Report Status (Recent &amp; Active Months)
+              Marketing Meta Ads Report Status (Completed &amp; Due Months)
             </h2>
             <p className="text-xs text-[#5A6F66]">
-              Shows whether Betselot (Marketing) has generated the monthly Meta Ads spend &amp; leads report for each active period.
+              Shows whether Betselot (Marketing) has generated the monthly Meta Ads spend &amp; leads report after each month closes (currently in {currentMonthLabel}, {previousMonthLabel} is due).
             </p>
           </div>
           <button

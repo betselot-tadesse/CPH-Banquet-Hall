@@ -66,6 +66,14 @@ import {
 import { AdvanceBookingConfirmationModal } from './AdvanceBookingConfirmationModal';
 import { PartyDatePaymentSettlementModal } from './PartyDatePaymentSettlementModal';
 import { PostingReportModal } from './PostingReportModal';
+import {
+  DropdownWithOther,
+  DROPDOWN_STORAGE_KEYS,
+  TABLE_CLOTH_COLOR_PRESETS,
+  SEATING_STYLE_PRESETS,
+} from './DropdownWithOther';
+
+const FIXED_PAYMENT_TERMS_NOTICE = 'FULL PAYMENTS SHOULD BE DONE BEFORE PARTY STARTS';
 
 interface BookingsManagerProps {
   initialSubTab?: 'scheduled' | 'availability' | 'costed' | 'cancelled';
@@ -259,7 +267,6 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const [formAdultsCount, setFormAdultsCount] = useState<string>('');
   const [formKidsCount, setFormKidsCount] = useState<string>('');
   const [formAdvancePaymentMode, setFormAdvancePaymentMode] = useState<'Cash' | 'Card' | 'Bank Transfer' | 'Cheque' | 'Online'>('Cash');
-  const [formPaymentTermsNotice, setFormPaymentTermsNotice] = useState('');
   const [formComplementaryItems, setFormComplementaryItems] = useState('');
 
   const [formBookingDate, setFormBookingDate] = useState(() => new Date().toISOString().substring(0, 10)); // Date registered
@@ -488,7 +495,6 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormAdultsCount(b.adultsCount !== undefined ? String(b.adultsCount) : '');
     setFormKidsCount(b.kidsCount !== undefined ? String(b.kidsCount) : '');
     setFormAdvancePaymentMode((b.advancePaymentMode as any) || (b.payments?.[0]?.paymentMode as any) || 'Cash');
-    setFormPaymentTermsNotice(b.paymentTermsNotice || '');
     setFormComplementaryItems((b.prospectusMenu?.complementary || []).join(', '));
 
     setFormBookingDate(b.bookingDate || (b.createdAt ? b.createdAt.substring(0, 10) : new Date().toISOString().substring(0, 10)));
@@ -563,7 +569,6 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     setFormAdultsCount('');
     setFormKidsCount('');
     setFormAdvancePaymentMode('Cash');
-    setFormPaymentTermsNotice('');
     setFormComplementaryItems('');
 
     setFormBookingDate(new Date().toISOString().substring(0, 10));
@@ -966,7 +971,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         adultsCount: parsedAdults,
         kidsCount: parsedKids,
         advancePaymentMode: depositEntered > 0 ? formAdvancePaymentMode : undefined,
-        paymentTermsNotice: formPaymentTermsNotice.trim() || undefined,
+        paymentTermsNotice: FIXED_PAYMENT_TERMS_NOTICE,
       };
       onUpdateBooking(updated);
       setBookingModalOpen(false);
@@ -1064,7 +1069,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
         adultsCount: parsedAdults,
         kidsCount: parsedKids,
         advancePaymentMode: depositEntered > 0 ? formAdvancePaymentMode : undefined,
-        paymentTermsNotice: formPaymentTermsNotice.trim() || undefined,
+        paymentTermsNotice: FIXED_PAYMENT_TERMS_NOTICE,
       };
       onSaveBooking(newEvent);
       setBookingModalOpen(false);
@@ -4288,40 +4293,27 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     )}
                   </div>
 
-                  {/* 5. Table Cloth Color */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#192A24] mb-1">
-                      Table Cloth Color
-                    </label>
-                    <input
-                      type="text"
-                      value={formTableClothColor}
-                      onChange={(e) => setFormTableClothColor(e.target.value)}
-                      placeholder="e.g. Pink, White, Gold"
-                      className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                    />
-                  </div>
+                  {/* 5. Table Cloth Color (Dropdown + Other custom text) */}
+                  <DropdownWithOther
+                    label="Table Cloth Color"
+                    value={formTableClothColor}
+                    onChange={setFormTableClothColor}
+                    presetOptions={TABLE_CLOTH_COLOR_PRESETS}
+                    storageKey={DROPDOWN_STORAGE_KEYS.TABLE_CLOTH_COLORS}
+                    emptyOptionLabel="Select color..."
+                    otherPlaceholder="Enter custom table cloth color..."
+                  />
 
-                  {/* 6. Seating Style */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#192A24] mb-1">
-                      Seating Style
-                    </label>
-                    <input
-                      type="text"
-                      list="cph-seating-styles"
-                      value={formSeatingStyle}
-                      onChange={(e) => setFormSeatingStyle(e.target.value)}
-                      placeholder="e.g. Round Table, Theater, U-Shape"
-                      className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs font-bold text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                    />
-                    <datalist id="cph-seating-styles">
-                      <option value="Round Table" />
-                      <option value="Banquet Setup" />
-                      <option value="Theater Style" />
-                      <option value="U-Shape" />
-                    </datalist>
-                  </div>
+                  {/* 6. Seating Style (Dropdown + Other custom text) */}
+                  <DropdownWithOther
+                    label="Seating Style"
+                    value={formSeatingStyle}
+                    onChange={setFormSeatingStyle}
+                    presetOptions={SEATING_STYLE_PRESETS}
+                    storageKey={DROPDOWN_STORAGE_KEYS.SEATING_STYLES}
+                    emptyOptionLabel="Select seating style..."
+                    otherPlaceholder="Enter custom seating style..."
+                  />
 
                   {/* 7. Stage Check Button: Left side, Right side, Center */}
                   <div>
@@ -4869,14 +4861,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#192A24] mb-1">Payment Terms Notice on Prospectus (Optional)</label>
-                  <input
-                    type="text"
-                    value={formPaymentTermsNotice}
-                    onChange={(e) => setFormPaymentTermsNotice(e.target.value)}
-                    placeholder="e.g. Full payment to be done in cash before event starts"
-                    className="w-full bg-white border border-[#D5E5DE] rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none focus:border-[#236B50]"
-                  />
+                  <label className="block text-xs font-semibold text-[#192A24] mb-1">Payment Terms Notice on Prospectus (Fixed)</label>
+                  <div className="w-full bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 text-xs font-extrabold uppercase tracking-tight text-rose-900 flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-rose-700" />
+                    <span>{FIXED_PAYMENT_TERMS_NOTICE}</span>
+                  </div>
                 </div>
               </div>
 

@@ -95,8 +95,24 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
 
   const effectiveSubTab = isFrancisOnlyPipeline ? 'lead_pipeline' : activeSubTab;
 
-  // Month selector for drill-down in ROAS & Performance tab
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string>('2026-08');
+  const { todayStr, currentMonthStr, previousMonthStr, previousMonthLabel } = getLiveTodayInfo();
+
+  const selectableReportMonths = useMemo(() => {
+    const options: { key: string; label: string }[] = [];
+    const [curY, curM] = currentMonthStr.split('-').map(Number);
+    for (let i = 0; i < 12; i++) {
+      const dt = new Date(curY, curM - 1 - i, 1);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const key = `${y}-${m}`;
+      const label = dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      options.push({ key, label });
+    }
+    return options;
+  }, [currentMonthStr]);
+
+  // Month selector for drill-down in ROAS & Performance tab (defaults to last completed due month)
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(previousMonthStr);
   const [roasViewMode, setRoasViewMode] = useState<'ledger_reports' | 'visual_analytics'>('ledger_reports');
 
   // Leads & Pipeline State
@@ -115,9 +131,9 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('tpl_instant_menu');
   const [copiedTemplate, setCopiedTemplate] = useState(false);
 
-  // Simplified Quick Monthly Ad Spend Entry State (Zero raw CSV bloat)
-  const [formMonthKey, setFormMonthKey] = useState<string>('2026-08');
-  const [formMonthLabel, setFormMonthLabel] = useState<string>('August 2026');
+  // Simplified Quick Monthly Ad Spend Entry State (defaults to last completed month due for report)
+  const [formMonthKey, setFormMonthKey] = useState<string>(previousMonthStr);
+  const [formMonthLabel, setFormMonthLabel] = useState<string>(previousMonthLabel);
   const [formAdSpend, setFormAdSpend] = useState<number>(0);
   const [formLeadsCount, setFormLeadsCount] = useState<number>(0);
   const [formTopCampaign, setFormTopCampaign] = useState<string>('');
@@ -126,7 +142,6 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
   const [ocrModalOpen, setOcrModalOpen] = useState<boolean>(false);
   const [undoSnapshot, setUndoSnapshot] = useState<MetaAdMonthlyReport[] | null>(null);
 
-  const { todayStr } = getLiveTodayInfo();
   const [pipelineFeedback, setPipelineFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // New Lead Form State
@@ -752,22 +767,16 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
                   onChange={(e) => {
                     const k = e.target.value;
                     setFormMonthKey(k);
-                    const labels: Record<string, string> = {
-                      '2026-08': 'August 2026',
-                      '2026-09': 'September 2026',
-                      '2026-10': 'October 2026',
-                      '2026-11': 'November 2026',
-                      '2026-12': 'December 2026',
-                    };
-                    setFormMonthLabel(labels[k] || k);
+                    const matched = selectableReportMonths.find((opt) => opt.key === k);
+                    setFormMonthLabel(matched?.label || k);
                   }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
                 >
-                  <option value="2026-08">August 2026</option>
-                  <option value="2026-09">September 2026</option>
-                  <option value="2026-10">October 2026</option>
-                  <option value="2026-11">November 2026</option>
-                  <option value="2026-12">December 2026</option>
+                  {selectableReportMonths.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}{opt.key === previousMonthStr ? ' (Due)' : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
 
