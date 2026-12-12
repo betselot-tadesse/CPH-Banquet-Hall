@@ -95,6 +95,7 @@ interface ReportsAnalyticsProps {
   onSaveMarketingReportsBatch?: (reports: MetaAdMonthlyReport[], metaSummary: string) => void;
   onRestoreMarketingReports?: (snapshot: MetaAdMonthlyReport[]) => void;
   onOpenBoardPack?: () => void;
+  onNavigateToDataManagement?: (section?: 'register' | 'bookings' | 'meta_reports') => void;
 }
 
 export const ReportsAnalytics: React.FC<ReportsAnalyticsProps> = ({
@@ -107,6 +108,7 @@ export const ReportsAnalytics: React.FC<ReportsAnalyticsProps> = ({
   onSaveMarketingReportsBatch,
   onRestoreMarketingReports,
   onOpenBoardPack,
+  onNavigateToDataManagement,
 }) => {
   // Main view switcher (defaults to Monthly General Report with Current/Previous Month dropdown)
   const [mainReportView, setMainReportView] = useState<'monthly_general' | 'annual_ledger' | 'trends_invoices' | 'event_ledger'>('monthly_general');
@@ -1402,6 +1404,7 @@ export const ReportsAnalytics: React.FC<ReportsAnalyticsProps> = ({
           onSaveReport={handleSaveReport}
           onSaveReportsBatch={handleSaveReportsBatch}
           onRestoreReports={handleRestoreReports}
+          onNavigateToDataManagement={onNavigateToDataManagement}
         />
       )}
 

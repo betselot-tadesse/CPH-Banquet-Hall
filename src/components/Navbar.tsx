@@ -24,6 +24,7 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
+  Database,
 } from 'lucide-react';
 import { UserProfile, UserRole, BookingEvent, MetaAdMonthlyReport } from '../types';
 import { AppStorage } from '../services/storage';
@@ -66,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const { todayStr, currentMonthStr } = getLiveTodayInfo();
+  const { todayStr, previousMonthStr } = getLiveTodayInfo();
 
   const openRoleModal = () => {
     setLoginUsername('');
@@ -161,14 +162,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     return supNeedsAction || chefNeedsAction || acctNeedsAction;
   }).length;
 
-  const currentMonthMetaReport = marketingReports.find(r => r.monthKey === currentMonthStr);
-  const isCurrentMonthMetaMissing = !(
-    currentMonthMetaReport &&
-    ((currentMonthMetaReport.adSpendAED ?? 0) > 0 ||
-      (currentMonthMetaReport.leadsGenerated ?? 0) > 0 ||
-      (currentMonthMetaReport.campaigns?.length ?? 0) > 0)
+  const previousMonthMetaReport = marketingReports.find(r => r.monthKey === previousMonthStr);
+  const isPreviousMonthMetaMissing = !(
+    previousMonthMetaReport &&
+    ((previousMonthMetaReport.adSpendAED ?? 0) > 0 ||
+      (previousMonthMetaReport.leadsGenerated ?? 0) > 0 ||
+      (previousMonthMetaReport.campaigns?.length ?? 0) > 0)
   );
-  const gmPendingCount = gmPendingBookingsCount + (isCurrentMonthMetaMissing ? 1 : 0);
+  const gmPendingCount = gmPendingBookingsCount + (isPreviousMonthMetaMissing ? 1 : 0);
 
   const gmOverdueReceivablesCount = bookings.filter(b => {
     if (b.status === 'cancelled') return false;
@@ -276,6 +277,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       label: 'Invoices & Receipts', 
       icon: FileText, 
       roles: ['accounts_executive', 'fnb_supervisor', 'banquet_manager'] 
+    },
+    {
+      id: 'data_management',
+      label: 'Data Management',
+      icon: Database,
+      roles: ['general_manager', 'marketing_executive', 'accounts_executive', 'fnb_supervisor', 'banquet_manager'],
     },
     { 
       id: 'roles_accounts', 

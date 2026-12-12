@@ -59,6 +59,7 @@ interface BanquetHistoricalLedgerReportProps {
   onSaveReport: (report: MetaAdMonthlyReport) => void;
   onSaveReportsBatch?: (reports: MetaAdMonthlyReport[], metaSummary: string) => void;
   onRestoreReports?: (snapshot: MetaAdMonthlyReport[]) => void;
+  onNavigateToDataManagement?: (section?: 'register' | 'bookings' | 'meta_reports') => void;
 }
 
 export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerReportProps> = ({
@@ -68,13 +69,27 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
   onSaveReport,
   onSaveReportsBatch,
   onRestoreReports,
+  onNavigateToDataManagement,
 }) => {
   const isReadOnlyGM = currentUser.role === 'general_manager';
 
-  // Available Years
+  // Available Years (auto-includes any year from saved bookings or historical Meta reports)
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [customYears, setCustomYears] = useState<number[]>([2025, 2026]);
   const [activeView, setActiveView] = useState<'grid' | 'table' | 'quarters' | 'charts' | 'yoy'>('grid');
+
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>(customYears);
+    bookings.forEach((b) => {
+      const yr = parseInt((b.eventDate || '').slice(0, 4), 10);
+      if (!isNaN(yr) && yr >= 2015 && yr <= 2035) yearSet.add(yr);
+    });
+    marketingReports.forEach((r) => {
+      const yr = parseInt((r.monthKey || '').slice(0, 4), 10);
+      if (!isNaN(yr) && yr >= 2015 && yr <= 2035) yearSet.add(yr);
+    });
+    return Array.from(yearSet).sort((a, b) => a - b);
+  }, [customYears, bookings, marketingReports]);
 
   // Modals
   const [selectedMonthForDoc, setSelectedMonthForDoc] = useState<MonthlyDetailedAggregate | null>(null);
@@ -96,6 +111,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
   const [formImpressions, setFormImpressions] = useState<string>('');
   const [formClicks, setFormClicks] = useState<string>('');
   const [formHistRevenue, setFormHistRevenue] = useState<string>('');
+  const [formHistDirectCost, setFormHistDirectCost] = useState<string>('');
   const [formHistParties, setFormHistParties] = useState<string>('');
   const [formHistGuests, setFormHistGuests] = useState<string>('');
   const [formCampaign, setFormCampaign] = useState<string>('');
@@ -128,8 +144,8 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
       // Match marketing report if exists
       const report = marketingReports.find(r => r.monthKey === monthKey);
 
-      // Match actual bookings held in this month
-      const monthBookings = bookings.filter(b => b.eventDate.startsWith(monthKey));
+      // Match actual non-cancelled bookings held in this month
+      const monthBookings = bookings.filter(b => b.status !== 'cancelled' && b.eventDate.startsWith(monthKey));
       const hasLiveBookings = monthBookings.length > 0;
 
       // Calculate financials from live bookings if present
@@ -262,6 +278,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
     setFormImpressions(rep?.impressions ? rep.impressions.toString() : month.impressions > 0 ? month.impressions.toString() : '');
     setFormClicks(rep?.clicks ? rep.clicks.toString() : month.clicks > 0 ? month.clicks.toString() : '');
     setFormHistRevenue(rep?.historicalBanquetRevenue ? rep.historicalBanquetRevenue.toString() : month.grossRevenueAED > 0 ? month.grossRevenueAED.toString() : '');
+    setFormHistDirectCost(rep?.historicalDirectCosts !== undefined ? rep.historicalDirectCosts.toString() : month.totalDirectCostsAED > 0 ? month.totalDirectCostsAED.toString() : '');
     setFormHistParties(rep?.historicalPartiesCount ? rep.historicalPartiesCount.toString() : month.partiesCount > 0 ? month.partiesCount.toString() : '');
     setFormHistGuests(rep?.historicalGuestsCount ? rep.historicalGuestsCount.toString() : month.totalGuests > 0 ? month.totalGuests.toString() : '');
     setFormCampaign(rep?.topPerformingCampaign || month.topPerformingCampaign || '');
@@ -281,6 +298,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
     const impressions = parseInt(formImpressions, 10) || 0;
     const clicks = parseInt(formClicks, 10) || 0;
     const histRev = parseFloat(formHistRevenue) || 0;
+    const histDirectCost = parseFloat(formHistDirectCost) || 0;
     const histParties = parseInt(formHistParties, 10) || 0;
     const histGuests = parseInt(formHistGuests, 10) || 0;
 
@@ -302,7 +320,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
         whatsappSpendAED: wa,
       } : undefined,
       historicalBanquetRevenue: histRev > 0 ? histRev : undefined,
-      historicalDirectCosts: editModalMonth.reportRecord?.historicalDirectCosts,
+      historicalDirectCosts: histDirectCost > 0 ? histDirectCost : undefined,
       historicalPartiesCount: histParties > 0 ? histParties : undefined,
       historicalGuestsCount: histGuests > 0 ? histGuests : undefined,
       insertedAt: new Date().toISOString(),
@@ -459,7 +477,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
             <span>Select Year:</span>
           </div>
 
-          {customYears.map((yr) => (
+          {availableYears.map((yr) => (
             <button
               key={yr}
               onClick={() => setSelectedYear(yr)}
@@ -556,6 +574,18 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
               Year-to-Year (YoY)
             </button>
           </div>
+
+          {onNavigateToDataManagement && (
+            <button
+              type="button"
+              onClick={() => onNavigateToDataManagement('register')}
+              className="px-3.5 py-2 text-xs font-extrabold rounded-2xl bg-[#E8F5EE] hover:bg-[#D5ECE0] text-[#236B50] border border-[#C5E5D5] transition-all flex items-center space-x-1.5 cursor-pointer shadow-xs whitespace-nowrap"
+              title="Register individual past pre-software banquet party sales or monthly Meta Ads data"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#236B50] shrink-0" />
+              <span>Register Past Sale</span>
+            </button>
+          )}
 
           {!isReadOnlyGM && (
             <button
@@ -1200,17 +1230,17 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
               {/* Ad Spend & Split */}
               <div className="space-y-1.5">
                 <label className="font-extrabold text-neutral-800">
-                  Total Meta / Digital Ad Spend (AED)
+                  Total Meta / Digital Ad Spend (AED) <span className="text-[10px] font-medium text-neutral-500">(optional if banquet-only month)</span>
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-neutral-400 font-bold">AED</span>
                   <input
                     type="number"
                     step="0.01"
-                    required
+                    min="0"
                     value={formSpend}
                     onChange={(e) => setFormSpend(e.target.value)}
-                    placeholder="e.g. 4200"
+                    placeholder="e.g. 4200 (or 0)"
                     className="w-full pl-12 pr-4 py-2 rounded-xl border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-[#236B50] font-mono text-sm"
                   />
                 </div>
@@ -1290,14 +1320,15 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
                   Banquet Sales Override (For Past Years or Target Projection)
                 </span>
                 <p className="text-[10px] text-neutral-500">
-                  Note: If live bookings exist for this month in the system, they are automatically calculated. You can enter or override historical revenue here.
+                  Note: If live or individually registered bookings exist for this month, they are automatically calculated. Otherwise enter monthly pre-software totals here.
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] text-neutral-500 font-bold block mb-1">Gross Sales (AED)</label>
                     <input
                       type="number"
                       step="0.01"
+                      min="0"
                       value={formHistRevenue}
                       onChange={(e) => setFormHistRevenue(e.target.value)}
                       placeholder="e.g. 62000"
@@ -1305,9 +1336,22 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
                     />
                   </div>
                   <div>
+                    <label className="text-[10px] text-neutral-500 font-bold block mb-1">Direct Kitchen &amp; Hall Cost (AED)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formHistDirectCost}
+                      onChange={(e) => setFormHistDirectCost(e.target.value)}
+                      placeholder="e.g. 24000"
+                      className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
                     <label className="text-[10px] text-neutral-500 font-bold block mb-1">Parties Count</label>
                     <input
                       type="number"
+                      min="0"
                       value={formHistParties}
                       onChange={(e) => setFormHistParties(e.target.value)}
                       placeholder="e.g. 6"
@@ -1318,6 +1362,7 @@ export const BanquetHistoricalLedgerReport: React.FC<BanquetHistoricalLedgerRepo
                     <label className="text-[10px] text-neutral-500 font-bold block mb-1">Total Guests</label>
                     <input
                       type="number"
+                      min="0"
                       value={formHistGuests}
                       onChange={(e) => setFormHistGuests(e.target.value)}
                       placeholder="e.g. 580"

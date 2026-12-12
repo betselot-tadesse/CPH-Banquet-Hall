@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { 
   UserProfile, 
   BanquetHall, 
@@ -17,9 +18,19 @@ import {
   MetaAdMonthlyReport,
   NotificationItem,
   EventChecklistItem,
-  HallOnlyCostingPayload
+  HallOnlyCostingPayload,
+  BanquetLead
 } from './types';
 import { AppStorage } from './services/storage';
+import { auth } from './firebase';
+import {
+  CloudSyncStatus,
+  pushBookingToCloud,
+  pushIngredientToCloud,
+  pushInvoiceToCloud,
+  resetWorkspaceSyncCache,
+  syncWorkspaceWithCloud,
+} from './services/firestoreSync';
 import {
   getBookingPaymentSummary,
   getFunctionProspectusFinancials,
@@ -44,6 +55,8 @@ import { GmOversightHub } from './components/GmOversightHub';
 import { GmBoardPackPdfModal } from './components/GmBoardPackPdfModal';
 import { RoomServiceCostingManager } from './components/RoomServiceCostingManager';
 import { RoleAccountManager } from './components/RoleAccountManager';
+import { DataManagementTab } from './components/DataManagementTab';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { 
   Building2, 
   Calendar, 
@@ -75,8 +88,30 @@ export default function App() {
   const [backups, setBackups] = useState<BackupRecord[]>(AppStorage.getBackups());
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(AppStorage.getAuditLogs());
   const [marketingReports, setMarketingReports] = useState<MetaAdMonthlyReport[]>(AppStorage.getMarketingReports());
+  const [banquetLeads, setBanquetLeads] = useState<BanquetLead[]>(AppStorage.getBanquetLeads());
   const [notifications, setNotifications] = useState<NotificationItem[]>(AppStorage.getNotifications());
   const [notificationsOpen, setNotificationsOpen] = useState<boolean>(false);
+  const [dataManagementSection, setDataManagementSection] = useState<
+    'register' | 'bookings' | 'meta_reports' | 'other' | 'tombstones'
+  >('register');
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>({
+    connected: false,
+    uid: null,
+    email: null,
+    syncing: false,
+    lastSyncedAt: null,
+    lastError: null,
+    cloudCounts: {
+      bookings: 0,
+      marketingReports: 0,
+      banquetLeads: 0,
+      ingredients: 0,
+      recipes: 0,
+      invoices: 0,
+      staffUsers: 0,
+      roles: 0,
+    },
+  });
 
   // Global branch filter
   const [selectedBranch, setSelectedBranch] = useState<HotelBranch | 'All'>('CPH1');
@@ -109,7 +144,7 @@ export default function App() {
     setA4ModalBooking(b);
   };
 
-  const refreshAllState = () => {
+  const refreshAllState = useCallback(() => {
     setCurrentUser(AppStorage.getActiveUser());
     setAllUsers(AppStorage.getUsers());
     setHalls(AppStorage.getHalls());
@@ -121,8 +156,106 @@ export default function App() {
     setBackups(AppStorage.getBackups());
     setAuditLogs(AppStorage.getAuditLogs());
     setMarketingReports(AppStorage.getMarketingReports());
+    setBanquetLeads(AppStorage.getBanquetLeads());
     setNotifications(AppStorage.getNotifications());
-  };
+  }, []);
+
+  const runCloudSync = useCallback(async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser || !firebaseUser.uid || !firebaseUser.emailVerified) {
+      setCloudStatus((prev) => ({
+        ...prev,
+        connected: false,
+        uid: null,
+        email: null,
+        syncing: false,
+      }));
+      return;
+    }
+
+    setCloudStatus((prev) => ({
+      ...prev,
+      connected: true,
+      uid: firebaseUser.uid,
+      email: firebaseUser.email,
+      syncing: true,
+      lastError: null,
+    }));
+
+    try {
+      const merged = await syncWorkspaceWithCloud({
+        bookings: AppStorage.getBookings(),
+        marketingReports: AppStorage.getMarketingReports(),
+        banquetLeads: AppStorage.getBanquetLeads(),
+        ingredients: AppStorage.getIngredients(),
+        recipes: AppStorage.getRecipes(),
+        invoices: AppStorage.getInvoices(),
+        staffUsers: AppStorage.getUsers(),
+        roles: AppStorage.getRoles(),
+        tombstones: AppStorage.getDeletedTombstones(),
+        monthlyRevenueGoal: AppStorage.getMonthlyRevenueGoal(),
+      });
+
+      if (merged) {
+        AppStorage.setDeletedTombstones(merged.tombstones);
+        AppStorage.setBookings(merged.bookings);
+        AppStorage.setMarketingReports(merged.marketingReports);
+        AppStorage.saveBanquetLeads(merged.banquetLeads);
+        AppStorage.setIngredients(merged.ingredients);
+        AppStorage.setRecipes(merged.recipes);
+        AppStorage.setInvoices(merged.invoices);
+        AppStorage.setUsers(merged.staffUsers);
+        AppStorage.setRoles(merged.roles);
+        refreshAllState();
+
+        setCloudStatus({
+          connected: true,
+          uid: firebaseUser.uid,
+          email: firebaseUser.email,
+          syncing: false,
+          lastSyncedAt: new Date().toISOString(),
+          lastError: null,
+          cloudCounts: merged.counts,
+        });
+      }
+    } catch (error) {
+      let friendly = error instanceof Error ? error.message : 'Unable to sync with Firestore.';
+      try {
+        const parsed = JSON.parse(friendly);
+        if (parsed && typeof parsed === 'object' && parsed.error) {
+          friendly = `${parsed.operationType || 'sync'}: ${parsed.error}`;
+        }
+      } catch {
+        // Plain error text
+      }
+      setCloudStatus((prev) => ({
+        ...prev,
+        connected: true,
+        uid: firebaseUser.uid,
+        email: firebaseUser.email,
+        syncing: false,
+        lastError: friendly,
+      }));
+    }
+  }, [refreshAllState]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser && fbUser.emailVerified) {
+        void runCloudSync();
+      } else {
+        resetWorkspaceSyncCache();
+        setCloudStatus((prev) => ({
+          ...prev,
+          connected: false,
+          uid: null,
+          email: null,
+          syncing: false,
+        }));
+      }
+    });
+    return () => unsubscribe();
+  }, [runCloudSync]);
 
   const handleMarkAllRead = () => {
     AppStorage.markNotificationsAsRead();
@@ -155,8 +288,8 @@ export default function App() {
     // Enforce clean role workspace boundaries matching Navbar
     if (user.role === 'general_manager') {
       const gmAllowed = user.permissions?.canManageUsers
-        ? ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'roles_accounts', 'backups']
-        : ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'backups'];
+        ? ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'data_management', 'roles_accounts', 'backups']
+        : ['dashboard', 'gm_pending', 'gm_oversight', 'reports', 'data_management', 'backups'];
       if (!gmAllowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
@@ -165,20 +298,20 @@ export default function App() {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'accounts_executive') {
-      if (!['dashboard', 'costing_required', 'bookings', 'invoices', 'reports', 'backups'].includes(activeTab)) {
+      if (!['dashboard', 'costing_required', 'bookings', 'invoices', 'reports', 'data_management', 'backups'].includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'fnb_supervisor' || user.role === 'banquet_manager') {
       const allowed = user.role === 'fnb_supervisor'
-        ? ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi']
-        : ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi', 'guest_retargeting'];
+        ? ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi', 'data_management']
+        : ['dashboard', 'banquet_calendar', 'bookings', 'invoices', 'marketing_kpi', 'guest_retargeting', 'data_management'];
       if (!allowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
     } else if (user.role === 'marketing_executive') {
       const mktAllowed = user.permissions?.canManageUsers
-        ? ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'roles_accounts', 'backups']
-        : ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'backups'];
+        ? ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'data_management', 'roles_accounts', 'backups']
+        : ['dashboard', 'marketing', 'marketing_kpi', 'guest_retargeting', 'room_service', 'bookings', 'reports', 'data_management', 'backups'];
       if (!mktAllowed.includes(activeTab)) {
         setActiveTab('dashboard');
       }
@@ -194,9 +327,8 @@ export default function App() {
   };
 
   const handleSaveBooking = (newBooking: BookingEvent) => {
-    const updated = [newBooking, ...bookings];
-    setBookings(updated);
-    AppStorage.setBookings(updated);
+    const nextList = AppStorage.saveBookingRecord(newBooking);
+    setBookings(nextList);
     AppStorage.addAuditLog(
       'Created Banquet Booking',
       `Booked ${newBooking.hallName} (${newBooking.branch}) for ${newBooking.clientName} (${newBooking.guestCount} guests, Event Date: ${newBooking.eventDate})`,
@@ -245,6 +377,7 @@ export default function App() {
     const updated = bookings.map(b => b.id === normalizedBooking.id ? normalizedBooking : b);
     setBookings(updated);
     AppStorage.setBookings(updated);
+    void pushBookingToCloud(normalizedBooking).catch((err) => console.error('Cloud booking sync warning:', err));
     if (normalizedBooking.status === 'cancelled' && normalizedBooking.cancellationReason) {
       AppStorage.addNotification({
         title: 'Banquet Cancelled & Date Freed',
@@ -286,9 +419,8 @@ export default function App() {
 
   const handleDeleteBooking = (bookingId: string) => {
     const target = bookings.find(b => b.id === bookingId);
-    const updated = bookings.filter(b => b.id !== bookingId);
+    const updated = AppStorage.deleteBookingRecord(bookingId, currentUser);
     setBookings(updated);
-    AppStorage.setBookings(updated);
     AppStorage.addAuditLog(
       'Deleted Banquet Booking',
       `Deleted ${target?.bookingNumber || bookingId} for ${target?.clientName}`,
@@ -311,6 +443,8 @@ export default function App() {
     );
     setBookings(updated);
     AppStorage.setBookings(updated);
+    const synced = updated.find(b => b.id === bookingId);
+    if (synced) void pushBookingToCloud(synced).catch((err) => console.error('Cloud sync warning:', err));
     AppStorage.addAuditLog(
       nextCompleted ? 'Daily Checklist Item Completed' : 'Daily Checklist Item Reopened',
       `${currentUser.name} ${nextCompleted ? 'checked off' : 'unchecked'} "${item.task}" (${item.category}) for ${target?.clientName || bookingId} (${target?.bookingNumber || 'N/A'}, ${target?.hallName || 'Hall'}, Event Date: ${target?.eventDate || 'Today'}).`,
@@ -331,6 +465,8 @@ export default function App() {
     );
     setBookings(updated);
     AppStorage.setBookings(updated);
+    const synced = updated.find(b => b.id === bookingId);
+    if (synced) void pushBookingToCloud(synced).catch((err) => console.error('Cloud sync warning:', err));
     AppStorage.addAuditLog(
       'Daily Checklist Task Added',
       `${currentUser.name} added custom daily checklist task "${newItem.task}" for ${target?.clientName || bookingId} (${target?.bookingNumber || 'N/A'}).`,
@@ -358,6 +494,8 @@ export default function App() {
     );
     setBookings(updated);
     AppStorage.setBookings(updated);
+    const confirmedBooking = updated.find(b => b.id === bookingId);
+    if (confirmedBooking) void pushBookingToCloud(confirmedBooking).catch((err) => console.error('Cloud sync warning:', err));
     AppStorage.addAuditLog(
       'F&B Final Event Confirmation Completed',
       `${currentUser.name} gave final F&B confirmation for ${target.clientName} (${target.bookingNumber}, Event Date: ${target.eventDate}, ${target.hallName}).`,
@@ -396,6 +534,8 @@ export default function App() {
 
     setBookings(updated);
     AppStorage.setBookings(updated);
+    const endedBooking = updated.find(b => b.id === bookingId);
+    if (endedBooking) void pushBookingToCloud(endedBooking).catch((err) => console.error('Cloud sync warning:', err));
 
     AppStorage.addAuditLog(
       'Party Ended Confirmed by Supervisor',
@@ -447,6 +587,7 @@ export default function App() {
 
   const handleCashBalanceSettled = (updatedBooking: BookingEvent) => {
     setBookings(prev => prev.map(b => b.id === updatedBooking.id ? updatedBooking : b));
+    void pushBookingToCloud(updatedBooking).catch((err) => console.error('Cloud sync warning:', err));
     setNotifications(AppStorage.getNotifications());
     setAuditLogs(AppStorage.getAuditLogs());
     setQuickCashSettleBooking(null);
@@ -457,9 +598,8 @@ export default function App() {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to create or edit recipes and ingredients.');
       return;
     }
-    const updated = [newRecipe, ...recipes];
-    setRecipes(updated);
-    AppStorage.setRecipes(updated);
+    AppStorage.saveRecipeRecord(newRecipe);
+    setRecipes(AppStorage.getRecipes());
     AppStorage.addAuditLog(
       'Created Signature Dish Recipe',
       `Added ${newRecipe.name} with standard cost ${newRecipe.totalCostPerPortion} AED/portion (${newRecipe.targetFoodCostPercent}% food cost)`,
@@ -474,9 +614,8 @@ export default function App() {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to adjust ingredient inventory.');
       return;
     }
-    const updated = ingredients.map(i => i.id === updatedIngredient.id ? updatedIngredient : i);
-    setIngredients(updated);
-    AppStorage.setIngredients(updated);
+    AppStorage.saveIngredientRecord(updatedIngredient);
+    setIngredients(AppStorage.getIngredients());
     AppStorage.addAuditLog(
       'Inventory Stock Adjusted',
       `Adjusted ${updatedIngredient.name} stock level to ${updatedIngredient.stockQuantity} ${updatedIngredient.unit}`,
@@ -491,9 +630,8 @@ export default function App() {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to enter raw ingredients.');
       return;
     }
-    const updated = [...ingredients, newIngredient];
-    setIngredients(updated);
-    AppStorage.setIngredients(updated);
+    AppStorage.saveIngredientRecord(newIngredient);
+    setIngredients(AppStorage.getIngredients());
     AppStorage.addAuditLog(
       'New Raw Ingredient Added',
       `Added ${newIngredient.name} (${newIngredient.category}) at ${newIngredient.costPerUnit} AED/${newIngredient.unit}`,
@@ -528,18 +666,23 @@ export default function App() {
 
     setBookings(updatedBookings);
     AppStorage.setBookings(updatedBookings);
+    const updatedChefTarget = updatedBookings.find(b => b.id === bookingId);
+    if (updatedChefTarget) void pushBookingToCloud(updatedChefTarget).catch((err) => console.error('Cloud sync warning:', err));
 
     // Deduct actual ingredient quantities from raw inventory
     const inventoryMap = new Map(ingredients.map(i => [i.id, { ...i }]));
+    const modifiedIngredients: RawIngredient[] = [];
     logs.forEach(log => {
       const inv = inventoryMap.get(log.ingredientId);
       if (inv) {
         inv.stockQuantity = Math.max(0, parseFloat((inv.stockQuantity - log.actualUsedQuantity).toFixed(2)));
+        modifiedIngredients.push(inv);
       }
     });
     const updatedIngredients = Array.from(inventoryMap.values());
     setIngredients(updatedIngredients);
     AppStorage.setIngredients(updatedIngredients);
+    modifiedIngredients.forEach(ing => void pushIngredientToCloud(ing).catch((err) => console.error('Cloud sync warning:', err)));
 
     const target = bookings.find(b => b.id === bookingId);
     AppStorage.addAuditLog(
@@ -631,6 +774,7 @@ export default function App() {
 
     // Sync invoice if exists
     const targetBooking = updatedBookings.find(b => b.id === bookingId);
+    if (targetBooking) void pushBookingToCloud(targetBooking).catch((err) => console.error('Cloud sync warning:', err));
     if (targetBooking && invoices.some(i => i.bookingId === bookingId)) {
       const updatedInvoices = invoices.map(inv => {
         if (inv.bookingId === bookingId) {
@@ -642,13 +786,15 @@ export default function App() {
           const totalCost = actualCost + hallCost + targetBooking.decorAndAVCost + targetBooking.staffingCost;
           const grossProfit = inv.grandTotal - totalCost;
           const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
-          return {
+          const updatedInv = {
             ...inv,
             internalTotalCost: totalCost,
             internalGrossProfit: grossProfit,
             internalProfitMarginPercent: margin,
             internalFoodCostPercent: inv.grandTotal > 0 ? (actualCost / inv.grandTotal) * 100 : 0,
           };
+          void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
+          return updatedInv;
         }
         return inv;
       });
@@ -729,6 +875,7 @@ export default function App() {
     AppStorage.setBookings(updatedBookings);
 
     const targetBooking = updatedBookings.find(b => b.id === bookingId);
+    if (targetBooking) void pushBookingToCloud(targetBooking).catch((err) => console.error('Cloud sync warning:', err));
     if (targetBooking && chefUsageModalBooking?.id === bookingId) {
       setChefUsageModalBooking(targetBooking);
     }
@@ -743,13 +890,15 @@ export default function App() {
         if (inv.bookingId !== bookingId) return inv;
         const grossProfit = inv.grandTotal - totalDirect;
         const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
-        return {
+        const updatedInv = {
           ...inv,
           internalTotalCost: totalDirect,
           internalGrossProfit: grossProfit,
           internalProfitMarginPercent: margin,
           internalFoodCostPercent: 0,
         };
+        void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
+        return updatedInv;
       });
       setInvoices(updatedInvoices);
       AppStorage.setInvoices(updatedInvoices);
@@ -781,16 +930,8 @@ export default function App() {
   };
 
   const handleSaveInvoice = (invoice: Invoice) => {
-    const existingIdx = invoices.findIndex(i => i.id === invoice.id || i.bookingId === invoice.bookingId);
-    let updatedInvoices: Invoice[];
-    if (existingIdx >= 0) {
-      updatedInvoices = [...invoices];
-      updatedInvoices[existingIdx] = invoice;
-    } else {
-      updatedInvoices = [invoice, ...invoices];
-    }
-    setInvoices(updatedInvoices);
-    AppStorage.setInvoices(updatedInvoices);
+    AppStorage.saveInvoiceRecord(invoice);
+    setInvoices(AppStorage.getInvoices());
 
     AppStorage.addAuditLog(
       'Banquet Invoice Issued',
@@ -805,12 +946,14 @@ export default function App() {
     const updatedInvoices = invoices.map(i => {
       if (i.id === invoiceId) {
         const balanceDue = Math.max(0, i.grandTotal - depositPaid);
-        return {
+        const updatedInv = {
           ...i,
           status,
           depositPaid,
           balanceDue,
         };
+        void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
+        return updatedInv;
       }
       return i;
     });
@@ -823,12 +966,14 @@ export default function App() {
         if (b.id === inv.bookingId) {
           const totalBill = b.totalBillPayable ?? getBookingPaymentSummary(b).totalBill;
           const remaining = Math.max(0, parseFloat((totalBill - depositPaid).toFixed(2)));
-          return {
+          const updatedBk = {
             ...b,
             depositPaid,
             balanceToPay: remaining,
             finalPaymentConfirmed: totalBill > 0 ? remaining <= 0.01 : Boolean(b.finalPaymentConfirmed),
           };
+          void pushBookingToCloud(updatedBk).catch((err) => console.error('Cloud sync warning:', err));
+          return updatedBk;
         }
         return b;
       });
@@ -896,6 +1041,7 @@ export default function App() {
     : bookings.filter(b => b.branch === selectedBranch);
 
   return (
+    <ErrorBoundary>
     <div className="min-h-screen bg-[#CFE5DC] text-[#192A24] font-['Plus_Jakarta_Sans'] p-0 sm:p-4 md:p-6 lg:p-7 flex items-stretch justify-center antialiased">
       {/* Outer Curved Container Inspired by the Uploaded Dashboard UI */}
       <div className="w-full max-w-[1680px] bg-white rounded-none sm:rounded-[36px] shadow-[0_25px_60px_-15px_rgba(20,50,38,0.18)] border-0 sm:border border-[#C2D8CE] flex flex-col lg:flex-row overflow-x-hidden lg:overflow-hidden min-h-screen sm:min-h-[92vh]">
@@ -1300,6 +1446,7 @@ export default function App() {
                 onRestoreReports={handleRestoreMarketingReports}
                 onBookingCreated={() => {
                   setBookings(AppStorage.getBookings());
+                  setBanquetLeads(AppStorage.getBanquetLeads());
                   setNotifications(AppStorage.getNotifications());
                   setAuditLogs(AppStorage.getAuditLogs());
                 }}
@@ -1318,6 +1465,7 @@ export default function App() {
                 onRestoreReports={handleRestoreMarketingReports}
                 onBookingCreated={() => {
                   setBookings(AppStorage.getBookings());
+                  setBanquetLeads(AppStorage.getBanquetLeads());
                   setNotifications(AppStorage.getNotifications());
                   setAuditLogs(AppStorage.getAuditLogs());
                 }}
@@ -1336,6 +1484,7 @@ export default function App() {
                 onRestoreReports={handleRestoreMarketingReports}
                 onBookingCreated={() => {
                   setBookings(AppStorage.getBookings());
+                  setBanquetLeads(AppStorage.getBanquetLeads());
                   setNotifications(AppStorage.getNotifications());
                   setAuditLogs(AppStorage.getAuditLogs());
                 }}
@@ -1394,6 +1543,28 @@ export default function App() {
                 onSaveMarketingReportsBatch={handleSaveMarketingReportsBatch}
                 onRestoreMarketingReports={handleRestoreMarketingReports}
                 onOpenBoardPack={() => setBoardPackModalOpen(true)}
+                onNavigateToDataManagement={(section = 'register') => {
+                  setDataManagementSection(section);
+                  setActiveTab('data_management');
+                }}
+              />
+            )}
+
+            {activeTab === 'data_management' && (
+              <DataManagementTab
+                key={dataManagementSection}
+                currentUser={currentUser}
+                halls={halls}
+                bookings={bookings}
+                marketingReports={marketingReports}
+                banquetLeads={banquetLeads}
+                ingredients={ingredients}
+                recipes={recipes}
+                invoices={invoices}
+                cloudStatus={cloudStatus}
+                onManualCloudSync={runCloudSync}
+                onRefreshState={refreshAllState}
+                initialSection={dataManagementSection}
               />
             )}
 
@@ -1492,5 +1663,6 @@ export default function App() {
         currentUser={currentUser}
       />
     </div>
+    </ErrorBoundary>
   );
 }

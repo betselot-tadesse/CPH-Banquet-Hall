@@ -392,6 +392,7 @@ export interface BookingEvent {
   fpPrePartyTotalBill?: number;                  // Pre-party agreed total bill locked for FP Sheet
   fpPrePartyAdvancePaid?: number;                // Pre-party advance deposit locked for FP Sheet
   fpPrePartyAdvanceMode?: string;                // Pre-party advance payment mode locked for FP Sheet
+  isHistoricalManualEntry?: boolean;             // True if entered manually for pre-software banquet selling history
 
   createdAt: string;
 }

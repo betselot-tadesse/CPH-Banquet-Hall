@@ -28,10 +28,33 @@ import {
   getDefaultHallHoursForTimeSlot,
 } from '../utils/costCalculations';
 import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
+import {
+  DeletedTombstone,
+  SyncCollectionName,
+  pushBookingToCloud,
+  deleteBookingFromCloud,
+  pushMarketingReportToCloud,
+  deleteMarketingReportFromCloud,
+  pushLeadToCloud,
+  deleteLeadFromCloud,
+  pushIngredientToCloud,
+  deleteIngredientFromCloud,
+  pushRecipeToCloud,
+  deleteRecipeFromCloud,
+  pushInvoiceToCloud,
+  deleteInvoiceFromCloud,
+  pushStaffUserToCloud,
+  deleteStaffUserFromCloud,
+  pushRoleToCloud,
+  deleteRoleFromCloud,
+  pushTombstoneToCloud,
+  removeTombstoneFromCloud,
+} from './firestoreSync';
 
 const STORAGE_KEYS = {
   USERS: 'crystalplazabanquets_users',
   DELETED_USER_IDS: 'crystalplazabanquets_deleted_user_ids',
+  DELETED_TOMBSTONES: 'crystalplazabanquets_deleted_tombstones',
   ROLES: 'crystalplazabanquets_roles',
   ACTIVE_USER: 'crystalplazabanquets_active_user',
   HALLS: 'crystalplazabanquets_halls',
@@ -51,7 +74,7 @@ const STORAGE_KEYS = {
   BANQUET_LEADS: 'crystalplazabanquets_leads',
   NOTIFICATIONS: 'crystalplazabanquets_notifications',
   MONTHLY_REVENUE_GOAL: 'crystalplazabanquets_monthly_revenue_goal',
-  CPH1_ACTUALS_SYNC: 'crystalplazabanquets_cph1_actuals_sync_v3',
+  CPH1_ACTUALS_SYNC: 'crystalplazabanquets_cph1_actuals_sync_v4',
 };
 
 export const DEFAULT_ROLE_DEFINITIONS: RoleDefinition[] = [
@@ -259,6 +282,58 @@ export function decryptPayload<T>(encryptedJson: string): T {
 }
 
 export class AppStorage {
+  private static runCloudSync(promise: Promise<unknown>): void {
+    promise.catch((err) => {
+      console.error('Background cloud sync warning:', err);
+    });
+  }
+
+  static getDeletedTombstones(): DeletedTombstone[] {
+    return loadFromStorage<DeletedTombstone[]>(STORAGE_KEYS.DELETED_TOMBSTONES, []).filter(
+      (t): t is DeletedTombstone =>
+        Boolean(t && typeof t === 'object' && typeof t.collectionName === 'string' && typeof t.recordId === 'string')
+    );
+  }
+
+  static setDeletedTombstones(tombstones: DeletedTombstone[]): void {
+    saveToStorage(STORAGE_KEYS.DELETED_TOMBSTONES, tombstones);
+  }
+
+  static getDeletedIdSet(collectionName: SyncCollectionName): Set<string> {
+    return new Set(
+      this.getDeletedTombstones()
+        .filter((t) => t.collectionName === collectionName)
+        .map((t) => t.recordId)
+    );
+  }
+
+  static recordDeletionTombstone(
+    collectionName: SyncCollectionName,
+    recordId: string,
+    deletedBy?: string
+  ): DeletedTombstone {
+    const id = `${collectionName}__${recordId}`;
+    const entry: DeletedTombstone = {
+      id,
+      collectionName,
+      recordId,
+      deletedBy: deletedBy || 'Staff',
+      deletedAt: new Date().toISOString(),
+    };
+    const existing = this.getDeletedTombstones().filter((t) => t.id !== id);
+    const updated = [entry, ...existing];
+    this.setDeletedTombstones(updated);
+    this.runCloudSync(pushTombstoneToCloud(entry));
+    return entry;
+  }
+
+  static removeDeletionTombstone(collectionName: SyncCollectionName, recordId: string): void {
+    const id = `${collectionName}__${recordId}`;
+    const next = this.getDeletedTombstones().filter((t) => t.id !== id);
+    this.setDeletedTombstones(next);
+    this.runCloudSync(removeTombstoneFromCloud(id));
+  }
+
   static canManageRolesAndAccounts(actor?: UserProfile | null): boolean {
     if (!actor || actor.isActive === false) return false;
     return (
@@ -412,17 +487,21 @@ export class AppStorage {
       ? roles.map(r => (r.id === savedRole.id ? savedRole : r))
       : [...roles, savedRole];
     this.setRoles(nextRoles);
+    this.removeDeletionTombstone('roles', savedRole.id);
+    this.runCloudSync(pushRoleToCloud(savedRole));
 
     // Sync updated role metadata & permissions to all assigned staff accounts
     const updatedUsers = actorUsers.map(u => {
       if (u.customRoleId === savedRole.id) {
-        return this.normalizeUserProfile({
+        const syncedUser = this.normalizeUserProfile({
           ...u,
           role: savedRole.baseRole,
           customRoleName: savedRole.name,
           permissions: { ...savedRole.permissions },
           updatedAt: nowIso,
         });
+        this.runCloudSync(pushStaffUserToCloud(syncedUser));
+        return syncedUser;
       }
       return u;
     });
@@ -468,6 +547,8 @@ export class AppStorage {
     }
 
     this.setRoles(roles.filter(r => r.id !== roleId));
+    this.recordDeletionTombstone('roles', roleId, actor.name);
+    this.runCloudSync(deleteRoleFromCloud(roleId));
     this.addAuditLog(
       'Deleted Custom Role',
       `Deleted custom role "${target.name}" by ${actor.name}.`,
@@ -596,6 +677,8 @@ export class AppStorage {
       ? users.map(u => (u.id === savedUser.id ? savedUser : u))
       : [...users, savedUser];
     this.setUsers(nextUsers);
+    this.removeDeletionTombstone('staffUsers', savedUser.id);
+    this.runCloudSync(pushStaffUserToCloud(savedUser));
 
     // Ensure removed ID list doesn't block a recreated ID
     const deletedIds = loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USER_IDS, []).filter(id => id !== savedUser.id);
@@ -700,6 +783,7 @@ export class AppStorage {
 
     const nextUsers = users.map(u => (u.id === userId ? updatedUser : u));
     this.setUsers(nextUsers);
+    this.runCloudSync(pushStaffUserToCloud(updatedUser));
 
     const activeUser = this.getActiveUser();
     if (activeUser.id === updatedUser.id) {
@@ -736,11 +820,14 @@ export class AppStorage {
       return { success: false, error: 'Cannot deactivate the last active GM/Marketing account manager.' };
     }
 
-    const updated = users.map(u =>
-      u.id === userId
-        ? this.normalizeUserProfile({ ...u, isActive, updatedAt: new Date().toISOString() })
-        : u
-    );
+    const updated = users.map(u => {
+      if (u.id === userId) {
+        const nextUser = this.normalizeUserProfile({ ...u, isActive, updatedAt: new Date().toISOString() });
+        this.runCloudSync(pushStaffUserToCloud(nextUser));
+        return nextUser;
+      }
+      return u;
+    });
     this.setUsers(updated);
 
     this.addAuditLog(
@@ -774,6 +861,8 @@ export class AppStorage {
     this.setUsers(users.filter(u => u.id !== userId));
     const deletedIds = Array.from(new Set([...loadFromStorage<string[]>(STORAGE_KEYS.DELETED_USER_IDS, []), userId]));
     saveToStorage(STORAGE_KEYS.DELETED_USER_IDS, deletedIds);
+    this.recordDeletionTombstone('staffUsers', userId, actor.name);
+    this.runCloudSync(deleteStaffUserFromCloud(userId));
 
     this.addAuditLog(
       'Removed Staff Account',
@@ -824,7 +913,20 @@ export class AppStorage {
   }
 
   static getIngredients(): RawIngredient[] {
-    const list = loadFromStorage(STORAGE_KEYS.INGREDIENTS, INITIAL_INGREDIENTS);
+    const deletedIds = this.getDeletedIdSet('ingredients');
+    let hasStored = false;
+    try {
+      hasStored = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.INGREDIENTS));
+    } catch {
+      hasStored = false;
+    }
+    const raw = hasStored
+      ? loadFromStorage<RawIngredient[]>(STORAGE_KEYS.INGREDIENTS, [])
+      : INITIAL_INGREDIENTS;
+    const list = raw.filter(i => i && typeof i.id === 'string' && !deletedIds.has(i.id));
+    if (!hasStored) {
+      saveToStorage(STORAGE_KEYS.INGREDIENTS, list);
+    }
     // Ensure every ingredient has packaging breakdown fields populated
     const initialMap = new Map(INITIAL_INGREDIENTS.map(i => [i.id, i]));
     return list.map(item => {
@@ -850,6 +952,22 @@ export class AppStorage {
 
   static setIngredients(ingredients: RawIngredient[]): void {
     saveToStorage(STORAGE_KEYS.INGREDIENTS, ingredients);
+  }
+
+  static saveIngredientRecord(ingredient: RawIngredient): void {
+    this.removeDeletionTombstone('ingredients', ingredient.id);
+    const current = this.getIngredients();
+    const exists = current.some(i => i.id === ingredient.id);
+    const updated = exists ? current.map(i => (i.id === ingredient.id ? ingredient : i)) : [...current, ingredient];
+    this.setIngredients(updated);
+    this.runCloudSync(pushIngredientToCloud(ingredient));
+  }
+
+  static deleteIngredientRecord(ingredientId: string, actor?: UserProfile): void {
+    this.recordDeletionTombstone('ingredients', ingredientId, actor?.name);
+    const current = this.getIngredients().filter(i => i.id !== ingredientId);
+    this.setIngredients(current);
+    this.runCloudSync(deleteIngredientFromCloud(ingredientId));
   }
 
   static getStockMovements(): KitchenStockMovement[] {
@@ -984,11 +1102,41 @@ export class AppStorage {
   }
 
   static getRecipes(): RecipeMenuItem[] {
-    return loadFromStorage(STORAGE_KEYS.RECIPES, INITIAL_RECIPES);
+    const deletedIds = this.getDeletedIdSet('recipes');
+    let hasStored = false;
+    try {
+      hasStored = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.RECIPES));
+    } catch {
+      hasStored = false;
+    }
+    const raw = hasStored
+      ? loadFromStorage<RecipeMenuItem[]>(STORAGE_KEYS.RECIPES, [])
+      : INITIAL_RECIPES;
+    const filtered = raw.filter(r => r && typeof r.id === 'string' && !deletedIds.has(r.id));
+    if (!hasStored) {
+      saveToStorage(STORAGE_KEYS.RECIPES, filtered);
+    }
+    return filtered;
   }
 
   static setRecipes(recipes: RecipeMenuItem[]): void {
     saveToStorage(STORAGE_KEYS.RECIPES, recipes);
+  }
+
+  static saveRecipeRecord(recipe: RecipeMenuItem): void {
+    this.removeDeletionTombstone('recipes', recipe.id);
+    const current = this.getRecipes();
+    const exists = current.some(r => r.id === recipe.id);
+    const updated = exists ? current.map(r => (r.id === recipe.id ? recipe : r)) : [recipe, ...current];
+    this.setRecipes(updated);
+    this.runCloudSync(pushRecipeToCloud(recipe));
+  }
+
+  static deleteRecipeRecord(recipeId: string, actor?: UserProfile): void {
+    this.recordDeletionTombstone('recipes', recipeId, actor?.name);
+    const current = this.getRecipes().filter(r => r.id !== recipeId);
+    this.setRecipes(current);
+    this.runCloudSync(deleteRecipeFromCloud(recipeId));
   }
 
   static getPackages(): BanquetPackage[] {
@@ -1003,59 +1151,34 @@ export class AppStorage {
     try {
       if (localStorage.getItem(STORAGE_KEYS.CPH1_ACTUALS_SYNC) === '1') return;
 
-      // 1. Keep ONLY verified CPH1 actuals (2025-01 through 2026-08) and strip synthetic Sep-Dec 2026 & 2027 projections
+      // NON-DESTRUCTIVE SEEDING: Only add verified 2025-2026 actuals that are not yet stored and not deleted.
+      // Never strip or overwrite any user-entered reports or bookings!
+      const deletedReports = this.getDeletedIdSet('marketingReports');
       const verifiedActuals = INITIAL_MARKETING_REPORTS.filter(
-        r => r.monthKey >= '2025-01' && r.monthKey <= '2026-08'
+        r => r.monthKey >= '2025-01' && r.monthKey <= '2026-08' && !deletedReports.has(r.id)
       );
       const rawReports = localStorage.getItem(STORAGE_KEYS.MARKETING_REPORTS);
       if (rawReports) {
         const parsed = JSON.parse(rawReports);
         if (Array.isArray(parsed)) {
-          const nonSynthetic = parsed.filter(
-            (r): r is MetaAdMonthlyReport =>
-              Boolean(r && typeof r === 'object' && typeof r.monthKey === 'string') &&
-              (r.monthKey < '2025-01' || r.monthKey > '2027-12')
+          const existingMap = new Map<string, MetaAdMonthlyReport>();
+          parsed.forEach((r: MetaAdMonthlyReport) => {
+            if (r && typeof r === 'object' && typeof r.monthKey === 'string' && !deletedReports.has(r.id)) {
+              existingMap.set(r.monthKey, r);
+            }
+          });
+          verifiedActuals.forEach(v => {
+            if (!existingMap.has(v.monthKey)) {
+              existingMap.set(v.monthKey, v);
+            }
+          });
+          const mergedReports = Array.from(existingMap.values()).sort((a, b) =>
+            (b.monthKey || '').localeCompare(a.monthKey || '')
           );
-          const synced = [...nonSynthetic, ...verifiedActuals].sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-          saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, synced);
+          saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, mergedReports);
         }
-      }
-
-      // 2. Remove all seeded synthetic demo bookings while keeping any user-created bookings
-      const seededDemoBookingIds = new Set([
-        'bk_aug_08', 'bk_aug_15', 'bk_aug_22', 'bk_aug_29',
-        'bk_sep_06', 'bk_sep_12', 'bk_sep_18', 'bk_sep_22', 'bk_sep_27', 'bk_sep_29',
-        'bk_oct_02', 'bk_oct_05', 'bk_oct_08', 'bk_oct_11', 'bk_oct_13', 'bk_betsy_301',
-        'bk_oct_16', 'bk_oct_19', 'bk_oct_23', 'bk_oct_24_arpan', 'bk_oct_27', 'bk_oct_30',
-        'bk_nov_05', 'bk_nov_14', 'bk_nov_20',
-      ]);
-      const rawBookings = localStorage.getItem(STORAGE_KEYS.BOOKINGS);
-      if (rawBookings) {
-        const parsedBookings = JSON.parse(rawBookings);
-        if (Array.isArray(parsedBookings)) {
-          const cleanedBookings = parsedBookings.filter(
-            (b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string') && !seededDemoBookingIds.has(b.id)
-          );
-          saveToStorage(STORAGE_KEYS.BOOKINGS, cleanedBookings);
-        }
-      }
-
-      // 3. Remove all seeded synthetic demo invoices while keeping any user-created invoices
-      const seededDemoInvoiceIds = new Set([
-        'inv_aug_01', 'inv_aug_02',
-        'inv_sep_01', 'inv_sep_02', 'inv_sep_03',
-        'inv_betsy_001', 'inv_oct_02', 'inv_oct_05', 'inv_oct_08', 'inv_oct_11',
-        'inv_nov_01', 'inv_nov_02',
-      ]);
-      const rawInvoices = localStorage.getItem(STORAGE_KEYS.INVOICES);
-      if (rawInvoices) {
-        const parsedInvoices = JSON.parse(rawInvoices);
-        if (Array.isArray(parsedInvoices)) {
-          const cleanedInvoices = parsedInvoices.filter(
-            (i): i is Invoice => Boolean(i && typeof i === 'object' && typeof i.id === 'string') && !seededDemoInvoiceIds.has(i.id)
-          );
-          saveToStorage(STORAGE_KEYS.INVOICES, cleanedInvoices);
-        }
+      } else {
+        saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, verifiedActuals);
       }
 
       localStorage.setItem(STORAGE_KEYS.CPH1_ACTUALS_SYNC, '1');
@@ -1067,12 +1190,20 @@ export class AppStorage {
   static getBookings(): BookingEvent[] {
     this.ensureCph1ActualsSynced();
     const { todayStr } = getLiveTodayInfo();
-    const loaded = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, INITIAL_BOOKINGS)
-      .filter((b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string'));
-    // If user has existing items in localStorage, ensure initial demo records exist and have costing entries
-    const existingIds = new Set(loaded.map(b => b.id));
-    const missingInitials = INITIAL_BOOKINGS.filter(b => !existingIds.has(b.id));
-    let merged = [...loaded, ...missingInitials];
+    const deletedBookingIds = this.getDeletedIdSet('bookings');
+    let hasStoredBookings = false;
+    try {
+      hasStoredBookings = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.BOOKINGS));
+    } catch {
+      hasStoredBookings = false;
+    }
+
+    const loaded = loadFromStorage<BookingEvent[]>(STORAGE_KEYS.BOOKINGS, hasStoredBookings ? [] : INITIAL_BOOKINGS)
+      .filter((b): b is BookingEvent => Boolean(b && typeof b === 'object' && typeof b.id === 'string' && !deletedBookingIds.has(b.id)));
+
+    let merged = hasStoredBookings
+      ? [...loaded]
+      : [...loaded, ...INITIAL_BOOKINGS.filter(b => !deletedBookingIds.has(b.id) && !loaded.some(lb => lb.id === b.id))];
     
     const now = new Date();
 
@@ -1292,6 +1423,25 @@ export class AppStorage {
     saveToStorage(STORAGE_KEYS.BOOKINGS, normalized);
   }
 
+  static saveBookingRecord(booking: BookingEvent): BookingEvent[] {
+    this.removeDeletionTombstone('bookings', booking.id);
+    const current = this.getBookings();
+    const exists = current.some(b => b.id === booking.id);
+    const next = exists ? current.map(b => (b.id === booking.id ? booking : b)) : [booking, ...current];
+    this.setBookings(next);
+    const saved = this.getBookings().find(b => b.id === booking.id) || booking;
+    this.runCloudSync(pushBookingToCloud(saved));
+    return next;
+  }
+
+  static deleteBookingRecord(bookingId: string, actor?: UserProfile): BookingEvent[] {
+    this.recordDeletionTombstone('bookings', bookingId, actor?.name);
+    const next = this.getBookings().filter(b => b.id !== bookingId);
+    this.setBookings(next);
+    this.runCloudSync(deleteBookingFromCloud(bookingId));
+    return next;
+  }
+
   // Check if a date + hall is already booked (One party per hall per date rule)
   static checkDateConflict(
     eventDate: string, 
@@ -1361,6 +1511,10 @@ export class AppStorage {
     });
 
     this.setBookings(updatedBookings);
+    const syncedPaymentBooking = this.getBookings().find(b => b.id === bookingId);
+    if (syncedPaymentBooking) {
+      this.runCloudSync(pushBookingToCloud(syncedPaymentBooking));
+    }
     this.addAuditLog(
       'Recorded Client Payment',
       `Payment of ${newRecord.amount} AED (${newRecord.paymentType.toUpperCase()} via ${newRecord.paymentMode}) recorded for ${target.bookingNumber} (${target.clientName}). Receipt #${receiptNumber}.`,
@@ -1404,6 +1558,7 @@ export class AppStorage {
 
     const nextBookings = bookings.map(b => b.id === bookingId ? updated : b);
     this.setBookings(nextBookings);
+    this.runCloudSync(pushBookingToCloud(updated));
 
     this.addAuditLog(
       'Cancelled Banquet Booking',
@@ -1442,6 +1597,8 @@ export class AppStorage {
       return b;
     });
     this.setBookings(updated);
+    const unlockedReq = updated.find(b => b.id === bookingId);
+    if (unlockedReq) this.runCloudSync(pushBookingToCloud(unlockedReq));
 
     const target = bookings.find(b => b.id === bookingId);
     this.addAuditLog(
@@ -1476,6 +1633,8 @@ export class AppStorage {
       return b;
     });
     this.setBookings(updated);
+    const unlockedApp = updated.find(b => b.id === bookingId);
+    if (unlockedApp) this.runCloudSync(pushBookingToCloud(unlockedApp));
 
     const target = bookings.find(b => b.id === bookingId);
     this.addAuditLog(
@@ -1750,16 +1909,23 @@ export class AppStorage {
 
   static getInvoices(): Invoice[] {
     this.ensureCph1ActualsSynced();
-    const loaded = loadFromStorage<Invoice[]>(STORAGE_KEYS.INVOICES, INITIAL_INVOICES)
-      .filter((i): i is Invoice => Boolean(i && typeof i === 'object' && typeof i.id === 'string'));
-    const existingIds = new Set(loaded.map(i => i.id));
-    const missing = INITIAL_INVOICES.filter(i => !existingIds.has(i.id));
-    const merged = (missing.length > 0 ? [...loaded, ...missing] : loaded).map(inv => ({
-      ...inv,
-      branch: (inv.branch === 'CPH2' ? 'CPH2' : 'CPH1') as 'CPH1' | 'CPH2',
-    }));
-    const changed = missing.length > 0 || loaded.some(inv => inv.branch !== 'CPH1' && inv.branch !== 'CPH2');
-    if (changed) {
+    const deletedInvoiceIds = this.getDeletedIdSet('invoices');
+    let hasStoredInvoices = false;
+    try {
+      hasStoredInvoices = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.INVOICES));
+    } catch {
+      hasStoredInvoices = false;
+    }
+    const raw = hasStoredInvoices
+      ? loadFromStorage<Invoice[]>(STORAGE_KEYS.INVOICES, [])
+      : INITIAL_INVOICES;
+    const merged = raw
+      .filter((i): i is Invoice => Boolean(i && typeof i === 'object' && typeof i.id === 'string' && !deletedInvoiceIds.has(i.id)))
+      .map(inv => ({
+        ...inv,
+        branch: (inv.branch === 'CPH2' ? 'CPH2' : 'CPH1') as 'CPH1' | 'CPH2',
+      }));
+    if (!hasStoredInvoices) {
       saveToStorage(STORAGE_KEYS.INVOICES, merged);
     }
     return merged;
@@ -1767,6 +1933,22 @@ export class AppStorage {
 
   static setInvoices(invoices: Invoice[]): void {
     saveToStorage(STORAGE_KEYS.INVOICES, invoices);
+  }
+
+  static saveInvoiceRecord(invoice: Invoice): void {
+    this.removeDeletionTombstone('invoices', invoice.id);
+    const current = this.getInvoices();
+    const exists = current.some(i => i.id === invoice.id);
+    const updated = exists ? current.map(i => (i.id === invoice.id ? invoice : i)) : [invoice, ...current];
+    this.setInvoices(updated);
+    this.runCloudSync(pushInvoiceToCloud(invoice));
+  }
+
+  static deleteInvoiceRecord(invoiceId: string, actor?: UserProfile): void {
+    this.recordDeletionTombstone('invoices', invoiceId, actor?.name);
+    const current = this.getInvoices().filter(i => i.id !== invoiceId);
+    this.setInvoices(current);
+    this.runCloudSync(deleteInvoiceFromCloud(invoiceId));
   }
 
   static getBackups(): BackupRecord[] {
@@ -1846,6 +2028,9 @@ export class AppStorage {
       packages: this.getPackages(),
       bookings: this.getBookings(),
       invoices: this.getInvoices(),
+      marketingReports: this.getMarketingReports(),
+      banquetLeads: this.getBanquetLeads(),
+      deletedTombstones: this.getDeletedTombstones(),
     };
     const encryptedContent = encryptPayload(fullState);
     const blob = new Blob([encryptedContent], { type: 'application/json' });
@@ -1863,6 +2048,7 @@ export class AppStorage {
         payloadData = JSON.parse(jsonContent);
       }
 
+      if (payloadData.deletedTombstones) this.setDeletedTombstones(payloadData.deletedTombstones);
       if (payloadData.roles) this.setRoles(payloadData.roles);
       if (payloadData.users) this.setUsers(payloadData.users);
       if (payloadData.halls) this.setHalls(payloadData.halls);
@@ -1871,6 +2057,8 @@ export class AppStorage {
       if (payloadData.packages) this.setPackages(payloadData.packages);
       if (payloadData.bookings) this.setBookings(payloadData.bookings);
       if (payloadData.invoices) this.setInvoices(payloadData.invoices);
+      if (payloadData.marketingReports) this.setMarketingReports(payloadData.marketingReports);
+      if (payloadData.banquetLeads) this.saveBanquetLeads(payloadData.banquetLeads);
 
       this.addAuditLog('System Restored from Backup', 'Successfully decrypted and restored database records from backup file.', 'Security');
       return { success: true, message: 'Database successfully restored from verified encrypted snapshot.' };
@@ -1881,13 +2069,23 @@ export class AppStorage {
 
   static getMarketingReports(): MetaAdMonthlyReport[] {
     this.ensureCph1ActualsSynced();
-    const loaded = loadFromStorage<MetaAdMonthlyReport[]>(STORAGE_KEYS.MARKETING_REPORTS, INITIAL_MARKETING_REPORTS)
-      .filter((r): r is MetaAdMonthlyReport => Boolean(r && typeof r === 'object' && typeof r.monthKey === 'string'));
-    const existingKeys = new Set(loaded.map(r => r.monthKey));
-    const missing = INITIAL_MARKETING_REPORTS.filter(r => !existingKeys.has(r.monthKey));
-    const merged = [...loaded, ...missing].sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
-    saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, merged);
-    return merged;
+    const deletedReportIds = this.getDeletedIdSet('marketingReports');
+    let hasStored = false;
+    try {
+      hasStored = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.MARKETING_REPORTS));
+    } catch {
+      hasStored = false;
+    }
+    const raw = hasStored
+      ? loadFromStorage<MetaAdMonthlyReport[]>(STORAGE_KEYS.MARKETING_REPORTS, [])
+      : INITIAL_MARKETING_REPORTS;
+    const loaded = raw
+      .filter((r): r is MetaAdMonthlyReport => Boolean(r && typeof r === 'object' && typeof r.monthKey === 'string' && !deletedReportIds.has(r.id)))
+      .sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
+    if (!hasStored) {
+      saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, loaded);
+    }
+    return loaded;
   }
 
   static setMarketingReports(reports: MetaAdMonthlyReport[]): void {
@@ -1895,6 +2093,7 @@ export class AppStorage {
   }
 
   static saveMarketingReport(report: MetaAdMonthlyReport): void {
+    this.removeDeletionTombstone('marketingReports', report.id);
     const current = this.getMarketingReports();
     const exists = current.some(r => r.monthKey === report.monthKey || r.id === report.id);
     const updated = exists 
@@ -1902,6 +2101,14 @@ export class AppStorage {
       : [report, ...current];
     updated.sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
     saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, updated);
+    this.runCloudSync(pushMarketingReportToCloud(report));
+  }
+
+  static deleteMarketingReportRecord(reportId: string, actor?: UserProfile): void {
+    this.recordDeletionTombstone('marketingReports', reportId, actor?.name);
+    const updated = this.getMarketingReports().filter(r => r.id !== reportId);
+    saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, updated);
+    this.runCloudSync(deleteMarketingReportFromCloud(reportId));
   }
 
   // =========================================================================
@@ -1986,10 +2193,19 @@ export class AppStorage {
   // Banquet Inquiries & Lead Pipeline Methods
   // -------------------------------------------------------------
   static getBanquetLeads(): BanquetLead[] {
-    const loaded = loadFromStorage<BanquetLead[]>(STORAGE_KEYS.BANQUET_LEADS, INITIAL_BANQUET_LEADS);
-    if (!loaded || loaded.length === 0) {
-      saveToStorage(STORAGE_KEYS.BANQUET_LEADS, INITIAL_BANQUET_LEADS);
-      return INITIAL_BANQUET_LEADS;
+    const deletedLeadIds = this.getDeletedIdSet('banquetLeads');
+    let hasStored = false;
+    try {
+      hasStored = typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(STORAGE_KEYS.BANQUET_LEADS));
+    } catch {
+      hasStored = false;
+    }
+    const raw = hasStored
+      ? loadFromStorage<BanquetLead[]>(STORAGE_KEYS.BANQUET_LEADS, [])
+      : INITIAL_BANQUET_LEADS;
+    const loaded = raw.filter(l => l && typeof l.id === 'string' && !deletedLeadIds.has(l.id));
+    if (!hasStored) {
+      saveToStorage(STORAGE_KEYS.BANQUET_LEADS, loaded);
     }
     const validNames = new Set(INITIAL_HALLS.map(h => h.name));
     let changed = false;
@@ -2016,6 +2232,7 @@ export class AppStorage {
   }
 
   static saveBanquetLead(lead: BanquetLead): BanquetLead {
+    this.removeDeletionTombstone('banquetLeads', lead.id);
     const leads = this.getBanquetLeads();
     const index = leads.findIndex(l => l.id === lead.id);
     let updated: BanquetLead[];
@@ -2025,6 +2242,7 @@ export class AppStorage {
       updated = [lead, ...leads];
     }
     this.saveBanquetLeads(updated);
+    this.runCloudSync(pushLeadToCloud(lead));
     return lead;
   }
 
@@ -2039,6 +2257,7 @@ export class AppStorage {
       lastFollowUpAt: new Date().toISOString(),
     };
     this.saveBanquetLeads(leads.map(l => l.id === leadId ? updated : l));
+    this.runCloudSync(pushLeadToCloud(updated));
 
     this.addAuditLog(
       'Updated Lead Stage',
@@ -2050,9 +2269,11 @@ export class AppStorage {
     return updated;
   }
 
-  static deleteBanquetLead(leadId: string): void {
+  static deleteBanquetLead(leadId: string, actor?: UserProfile): void {
+    this.recordDeletionTombstone('banquetLeads', leadId, actor?.name);
     const leads = this.getBanquetLeads();
     this.saveBanquetLeads(leads.filter(l => l.id !== leadId));
+    this.runCloudSync(deleteLeadFromCloud(leadId));
   }
 
   // 1-Click Convert Lead to Confirmed Banquet Booking!
@@ -2157,7 +2378,9 @@ export class AppStorage {
     };
 
     // Save new booking
+    this.removeDeletionTombstone('bookings', newBooking.id);
     this.setBookings([newBooking, ...bookings]);
+    this.runCloudSync(pushBookingToCloud(newBooking));
 
     // Update lead stage to converted_won
     const updatedLead: BanquetLead = {
@@ -2167,6 +2390,7 @@ export class AppStorage {
       notes: `${lead.notes || ''} [Converted to Booking ${bookingNum} on ${new Date().toISOString().substring(0, 10)}]`,
     };
     this.saveBanquetLeads(leads.map(l => l.id === leadId ? updatedLead : l));
+    this.runCloudSync(pushLeadToCloud(updatedLead));
 
     // Audit log
     this.addAuditLog(
