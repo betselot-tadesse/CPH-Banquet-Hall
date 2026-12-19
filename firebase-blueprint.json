@@ -128,6 +128,7 @@
         "guestCountRevision": { "type": "object" },
         "lockDetails": { "type": "object" },
         "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -161,6 +162,7 @@
         "platformBreakdown": { "type": "object" },
         "insertedAt": { "type": "string", "maxLength": 64 },
         "insertedBy": { "type": "string", "maxLength": 120 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -191,6 +193,7 @@
         "convertedBookingId": { "type": "string", "maxLength": 128 },
         "lastFollowUpAt": { "type": "string", "maxLength": 64 },
         "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -221,6 +224,7 @@
         "storageLocation": { "type": "string", "maxLength": 120 },
         "lastPurchaseDate": { "type": "string", "maxLength": 32 },
         "batchNumber": { "type": "string", "maxLength": 80 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -244,6 +248,7 @@
         "targetFoodCostPercent": { "type": "number" },
         "description": { "type": "string", "maxLength": 1000 },
         "dietary": { "type": "array" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -286,6 +291,7 @@
         "internalGrossProfit": { "type": "number" },
         "internalProfitMarginPercent": { "type": "number" },
         "internalFoodCostPercent": { "type": "number" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

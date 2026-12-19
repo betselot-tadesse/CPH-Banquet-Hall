@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { 
   UserProfile, 
@@ -22,13 +22,18 @@ import {
   BanquetLead
 } from './types';
 import { AppStorage } from './services/storage';
-import { auth } from './firebase';
+import {
+  auth,
+  formatFirebaseAuthError,
+  signInWithGoogleVault,
+  signOutGoogleVault,
+} from './firebase';
 import {
   CloudSyncStatus,
-  pushBookingToCloud,
-  pushIngredientToCloud,
-  pushInvoiceToCloud,
+  getPendingSyncCount,
+  parseFriendlySyncError,
   resetWorkspaceSyncCache,
+  subscribeCloudSyncEvents,
   syncWorkspaceWithCloud,
 } from './services/firestoreSync';
 import {
@@ -72,6 +77,14 @@ import {
   CreditCard,
   Banknote,
   FileText,
+  Cloud,
+  CloudOff,
+  RefreshCw,
+  Download,
+  GitMerge,
+  LogIn,
+  LogOut,
+  AlertCircle,
   X 
 } from 'lucide-react';
 
@@ -101,6 +114,7 @@ export default function App() {
     syncing: false,
     lastSyncedAt: null,
     lastError: null,
+    pendingCount: getPendingSyncCount(),
     cloudCounts: {
       bookings: 0,
       marketingReports: 0,
@@ -112,6 +126,10 @@ export default function App() {
       roles: 0,
     },
   });
+  const [cloudPopoverOpen, setCloudPopoverOpen] = useState<boolean>(false);
+  const [cloudAuthBusy, setCloudAuthBusy] = useState<boolean>(false);
+  const [cloudFeedback, setCloudFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const headerMergeInputRef = useRef<HTMLInputElement | null>(null);
 
   // Global branch filter
   const [selectedBranch, setSelectedBranch] = useState<HotelBranch | 'All'>('CPH1');
@@ -169,6 +187,7 @@ export default function App() {
         uid: null,
         email: null,
         syncing: false,
+        pendingCount: getPendingSyncCount(),
       }));
       return;
     }
@@ -180,6 +199,7 @@ export default function App() {
       email: firebaseUser.email,
       syncing: true,
       lastError: null,
+      pendingCount: getPendingSyncCount(),
     }));
 
     try {
@@ -206,6 +226,9 @@ export default function App() {
         AppStorage.setInvoices(merged.invoices);
         AppStorage.setUsers(merged.staffUsers);
         AppStorage.setRoles(merged.roles);
+        if (typeof merged.monthlyRevenueGoal === 'number' && merged.monthlyRevenueGoal > 0) {
+          AppStorage.setMonthlyRevenueGoal(merged.monthlyRevenueGoal, true);
+        }
         refreshAllState();
 
         setCloudStatus({
@@ -215,19 +238,12 @@ export default function App() {
           syncing: false,
           lastSyncedAt: new Date().toISOString(),
           lastError: null,
+          pendingCount: getPendingSyncCount(),
           cloudCounts: merged.counts,
         });
       }
     } catch (error) {
-      let friendly = error instanceof Error ? error.message : 'Unable to sync with Firestore.';
-      try {
-        const parsed = JSON.parse(friendly);
-        if (parsed && typeof parsed === 'object' && parsed.error) {
-          friendly = `${parsed.operationType || 'sync'}: ${parsed.error}`;
-        }
-      } catch {
-        // Plain error text
-      }
+      const friendly = parseFriendlySyncError(error);
       setCloudStatus((prev) => ({
         ...prev,
         connected: true,
@@ -235,12 +251,13 @@ export default function App() {
         email: firebaseUser.email,
         syncing: false,
         lastError: friendly,
+        pendingCount: getPendingSyncCount(),
       }));
     }
   }, [refreshAllState]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (fbUser) => {
       if (fbUser && fbUser.emailVerified) {
         void runCloudSync();
       } else {
@@ -251,11 +268,100 @@ export default function App() {
           uid: null,
           email: null,
           syncing: false,
+          pendingCount: getPendingSyncCount(),
         }));
       }
     });
-    return () => unsubscribe();
+    const unsubscribeEvents = subscribeCloudSyncEvents((evt) => {
+      setCloudStatus((prev) => ({
+        ...prev,
+        pendingCount: evt.pendingCount,
+        lastError: evt.type === 'error' ? evt.error || prev.lastError : evt.type === 'synced' ? null : prev.lastError,
+        lastSyncedAt: evt.type === 'synced' && evt.syncedAt ? evt.syncedAt : prev.lastSyncedAt,
+      }));
+    });
+    return () => {
+      unsubscribeAuth();
+      unsubscribeEvents();
+    };
   }, [runCloudSync]);
+
+  const handleHeaderCloudSignIn = async () => {
+    setCloudAuthBusy(true);
+    setCloudFeedback(null);
+    try {
+      await signInWithGoogleVault();
+      setCloudFeedback({
+        type: 'success',
+        text: 'Connected to Google Cloud Vault. Syncing all records across deployments...',
+      });
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        text: formatFirebaseAuthError(err),
+      });
+    } finally {
+      setCloudAuthBusy(false);
+    }
+  };
+
+  const handleHeaderCloudSignOut = async () => {
+    setCloudAuthBusy(true);
+    setCloudFeedback(null);
+    try {
+      await signOutGoogleVault();
+      setCloudFeedback({
+        type: 'success',
+        text: 'Disconnected Cloud Vault. Local records stay saved on this device.',
+      });
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        text: formatFirebaseAuthError(err),
+      });
+    } finally {
+      setCloudAuthBusy(false);
+    }
+  };
+
+  const handleHeaderExportSnapshot = () => {
+    const { blob, filename } = AppStorage.exportEncryptedFile();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setCloudFeedback({
+      type: 'success',
+      text: `Exported ${filename}. Upload & merge it on your deployed site to transfer all records.`,
+    });
+  };
+
+  const handleHeaderMergeSnapshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = AppStorage.mergeFromEncryptedJson(text);
+      if (res.success) {
+        refreshAllState();
+        await runCloudSync();
+        setCloudFeedback({ type: 'success', text: res.message });
+      } else {
+        setCloudFeedback({ type: 'error', text: res.message });
+      }
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to merge snapshot file.',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   const handleMarkAllRead = () => {
     AppStorage.markNotificationsAsRead();
@@ -374,10 +480,11 @@ export default function App() {
         ? { ...updatedBooking, costingStatus: 'party_ended_pending_chef' }
         : updatedBooking;
 
-    const updated = bookings.map(b => b.id === normalizedBooking.id ? normalizedBooking : b);
-    setBookings(updated);
-    AppStorage.setBookings(updated);
-    void pushBookingToCloud(normalizedBooking).catch((err) => console.error('Cloud booking sync warning:', err));
+    const nextList = AppStorage.saveBookingRecord({
+      ...normalizedBooking,
+      updatedAt: new Date().toISOString(),
+    });
+    setBookings(nextList);
     if (normalizedBooking.status === 'cancelled' && normalizedBooking.cancellationReason) {
       AppStorage.addNotification({
         title: 'Banquet Cancelled & Date Freed',
@@ -437,14 +544,15 @@ export default function App() {
     nextCompleted: boolean,
     mergedChecklist: EventChecklistItem[]
   ) => {
-    const target = bookings.find(b => b.id === bookingId);
-    const updated = bookings.map(b =>
-      b.id === bookingId ? { ...b, checklist: mergedChecklist } : b
-    );
-    setBookings(updated);
-    AppStorage.setBookings(updated);
-    const synced = updated.find(b => b.id === bookingId);
-    if (synced) void pushBookingToCloud(synced).catch((err) => console.error('Cloud sync warning:', err));
+    const target = AppStorage.getBookings().find(b => b.id === bookingId);
+    if (target) {
+      const nextList = AppStorage.saveBookingRecord({
+        ...target,
+        checklist: mergedChecklist,
+        updatedAt: new Date().toISOString(),
+      });
+      setBookings(nextList);
+    }
     AppStorage.addAuditLog(
       nextCompleted ? 'Daily Checklist Item Completed' : 'Daily Checklist Item Reopened',
       `${currentUser.name} ${nextCompleted ? 'checked off' : 'unchecked'} "${item.task}" (${item.category}) for ${target?.clientName || bookingId} (${target?.bookingNumber || 'N/A'}, ${target?.hallName || 'Hall'}, Event Date: ${target?.eventDate || 'Today'}).`,
@@ -459,14 +567,15 @@ export default function App() {
     newItem: EventChecklistItem,
     mergedChecklist: EventChecklistItem[]
   ) => {
-    const target = bookings.find(b => b.id === bookingId);
-    const updated = bookings.map(b =>
-      b.id === bookingId ? { ...b, checklist: mergedChecklist } : b
-    );
-    setBookings(updated);
-    AppStorage.setBookings(updated);
-    const synced = updated.find(b => b.id === bookingId);
-    if (synced) void pushBookingToCloud(synced).catch((err) => console.error('Cloud sync warning:', err));
+    const target = AppStorage.getBookings().find(b => b.id === bookingId);
+    if (target) {
+      const nextList = AppStorage.saveBookingRecord({
+        ...target,
+        checklist: mergedChecklist,
+        updatedAt: new Date().toISOString(),
+      });
+      setBookings(nextList);
+    }
     AppStorage.addAuditLog(
       'Daily Checklist Task Added',
       `${currentUser.name} added custom daily checklist task "${newItem.task}" for ${target?.clientName || bookingId} (${target?.bookingNumber || 'N/A'}).`,
@@ -477,25 +586,20 @@ export default function App() {
   };
 
   const handleConfirmFnbFinalReadiness = (bookingId: string) => {
-    const target = bookings.find(b => b.id === bookingId);
+    const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (!target) return;
 
-    const updated = bookings.map(b =>
-      b.id === bookingId
-        ? {
-            ...b,
-            fnbFinalConfirmed: true,
-            fnbFinalConfirmedAt: new Date().toISOString(),
-            fnbFinalConfirmedBy: currentUser.name,
-            isTentative: false,
-            status: b.status === 'cancelled' ? b.status : ('confirmed' as const),
-          }
-        : b
-    );
-    setBookings(updated);
-    AppStorage.setBookings(updated);
-    const confirmedBooking = updated.find(b => b.id === bookingId);
-    if (confirmedBooking) void pushBookingToCloud(confirmedBooking).catch((err) => console.error('Cloud sync warning:', err));
+    const nowIso = new Date().toISOString();
+    const nextList = AppStorage.saveBookingRecord({
+      ...target,
+      fnbFinalConfirmed: true,
+      fnbFinalConfirmedAt: nowIso,
+      fnbFinalConfirmedBy: currentUser.name,
+      isTentative: false,
+      status: target.status === 'cancelled' ? target.status : 'confirmed',
+      updatedAt: nowIso,
+    });
+    setBookings(nextList);
     AppStorage.addAuditLog(
       'F&B Final Event Confirmation Completed',
       `${currentUser.name} gave final F&B confirmation for ${target.clientName} (${target.bookingNumber}, Event Date: ${target.eventDate}, ${target.hallName}).`,
@@ -507,35 +611,27 @@ export default function App() {
   };
 
   const handleConfirmPartyEnded = (bookingId: string) => {
-    const target = bookings.find(b => b.id === bookingId);
+    const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (!target) return;
     const { todayStr: liveToday } = getLiveTodayInfo();
     if (target.eventDate && target.eventDate > liveToday) return;
 
     const hasHotelFood = Boolean(target.hasFoodFromHotel);
-
-    const updated = bookings.map(b => {
-      if (b.id === bookingId) {
-        const fp = getFunctionProspectusFinancials(b);
-        return {
-          ...b,
-          fpPrePartyTotalBill: b.fpPrePartyTotalBill ?? fp.fpTotalBill,
-          fpPrePartyAdvancePaid: b.fpPrePartyAdvancePaid ?? fp.fpAdvancePaid,
-          fpPrePartyAdvanceMode: b.fpPrePartyAdvanceMode ?? (fp.fpAdvanceMode || undefined),
-          partyEnded: true,
-          partyEndedAt: new Date().toISOString(),
-          partyEndedConfirmedBy: currentUser.name,
-          status: 'completed' as const,
-          costingStatus: hasHotelFood ? ('party_ended_pending_chef' as const) : ('hall_only_pending_accounts' as const),
-        };
-      }
-      return b;
+    const nowIso = new Date().toISOString();
+    const fp = getFunctionProspectusFinancials(target);
+    const nextList = AppStorage.saveBookingRecord({
+      ...target,
+      fpPrePartyTotalBill: target.fpPrePartyTotalBill ?? fp.fpTotalBill,
+      fpPrePartyAdvancePaid: target.fpPrePartyAdvancePaid ?? fp.fpAdvancePaid,
+      fpPrePartyAdvanceMode: target.fpPrePartyAdvanceMode ?? (fp.fpAdvanceMode || undefined),
+      partyEnded: true,
+      partyEndedAt: nowIso,
+      partyEndedConfirmedBy: currentUser.name,
+      status: 'completed',
+      costingStatus: hasHotelFood ? 'party_ended_pending_chef' : 'hall_only_pending_accounts',
+      updatedAt: nowIso,
     });
-
-    setBookings(updated);
-    AppStorage.setBookings(updated);
-    const endedBooking = updated.find(b => b.id === bookingId);
-    if (endedBooking) void pushBookingToCloud(endedBooking).catch((err) => console.error('Cloud sync warning:', err));
+    setBookings(nextList);
 
     AppStorage.addAuditLog(
       'Party Ended Confirmed by Supervisor',
@@ -585,9 +681,8 @@ export default function App() {
     setNotifications(AppStorage.getNotifications());
   };
 
-  const handleCashBalanceSettled = (updatedBooking: BookingEvent) => {
-    setBookings(prev => prev.map(b => b.id === updatedBooking.id ? updatedBooking : b));
-    void pushBookingToCloud(updatedBooking).catch((err) => console.error('Cloud sync warning:', err));
+  const handleCashBalanceSettled = (_updatedBooking: BookingEvent) => {
+    setBookings(AppStorage.getBookings());
     setNotifications(AppStorage.getNotifications());
     setAuditLogs(AppStorage.getAuditLogs());
     setQuickCashSettleBooking(null);
@@ -646,48 +741,40 @@ export default function App() {
       alert('Permission Denied: Only Executive Chef Karim Zayani can enter ingredient usage.');
       return;
     }
-    const targetCheck = bookings.find(b => b.id === bookingId);
-    if (targetCheck && !targetCheck.hasFoodFromHotel) {
+    const targetCheck = AppStorage.getBookings().find(b => b.id === bookingId);
+    if (!targetCheck) return;
+    if (!targetCheck.hasFoodFromHotel) {
       alert('Hall-Only bookings without hotel food do not require kitchen costing and are handled solely by the F&B Supervisor.');
       return;
     }
-    const updatedBookings = bookings.map(b => {
-      if (b.id === bookingId) {
-        return {
-          ...b,
-          chefUsageLogged: true,
-          chefUsageLogs: logs,
-          foodCostActualTotal: actualCost,
-          chefNotes: notes,
-        };
-      }
-      return b;
+
+    const nextBookings = AppStorage.saveBookingRecord({
+      ...targetCheck,
+      chefUsageLogged: true,
+      chefUsageLogs: logs,
+      foodCostActualTotal: actualCost,
+      chefNotes: notes,
+      updatedAt: new Date().toISOString(),
     });
+    setBookings(nextBookings);
 
-    setBookings(updatedBookings);
-    AppStorage.setBookings(updatedBookings);
-    const updatedChefTarget = updatedBookings.find(b => b.id === bookingId);
-    if (updatedChefTarget) void pushBookingToCloud(updatedChefTarget).catch((err) => console.error('Cloud sync warning:', err));
-
-    // Deduct actual ingredient quantities from raw inventory
-    const inventoryMap = new Map(ingredients.map(i => [i.id, { ...i }]));
-    const modifiedIngredients: RawIngredient[] = [];
+    // Deduct actual ingredient quantities from raw inventory and sync each updated item
+    const currentIngs = AppStorage.getIngredients();
+    const ingMap = new Map(currentIngs.map(i => [i.id, i]));
     logs.forEach(log => {
-      const inv = inventoryMap.get(log.ingredientId);
+      const inv = ingMap.get(log.ingredientId);
       if (inv) {
-        inv.stockQuantity = Math.max(0, parseFloat((inv.stockQuantity - log.actualUsedQuantity).toFixed(2)));
-        modifiedIngredients.push(inv);
+        AppStorage.saveIngredientRecord({
+          ...inv,
+          stockQuantity: Math.max(0, parseFloat((inv.stockQuantity - log.actualUsedQuantity).toFixed(2))),
+        });
       }
     });
-    const updatedIngredients = Array.from(inventoryMap.values());
-    setIngredients(updatedIngredients);
-    AppStorage.setIngredients(updatedIngredients);
-    modifiedIngredients.forEach(ing => void pushIngredientToCloud(ing).catch((err) => console.error('Cloud sync warning:', err)));
+    setIngredients(AppStorage.getIngredients());
 
-    const target = bookings.find(b => b.id === bookingId);
     AppStorage.addAuditLog(
       'Chef Actual Food Usage Logged',
-      `Logged kitchen usage for ${target?.bookingNumber || bookingId}. Cooked food cost: ${actualCost.toFixed(2)} AED. Inventory updated.`,
+      `Logged kitchen usage for ${targetCheck.bookingNumber || bookingId}. Cooked food cost: ${actualCost.toFixed(2)} AED. Inventory updated.`,
       'Costing',
       currentUser
     );
@@ -730,10 +817,10 @@ export default function App() {
       });
     }
 
-    const updatedBookings = bookings.map(b => {
-      if (b.id === bookingId) {
-        return {
-          ...b,
+    const nowIso = new Date().toISOString();
+    const updatedBookingRecord: BookingEvent | null = currentBooking
+      ? {
+          ...currentBooking,
           costingMethod: method,
           costingStatus: status,
           chefPartyEntries: finalEntries,
@@ -741,43 +828,57 @@ export default function App() {
           foodCostActualTotal: actualCost,
           chefNotes: chefNotes,
           arunAccountsNotes: arunNotes,
-          chefForwardedAt: status === 'forwarded_to_accounts' || status === 'costed_by_arun'
-            ? b.chefForwardedAt || new Date().toISOString()
-            : b.chefForwardedAt,
-          chefApproved: (status === 'forwarded_to_accounts' || status === 'costed_by_arun') ? true : b.chefApproved,
-          chefApprovedAt: (status === 'forwarded_to_accounts' || status === 'costed_by_arun') ? (b.chefApprovedAt || new Date().toISOString()) : b.chefApprovedAt,
-          chefApprovedBy: (status === 'forwarded_to_accounts' || status === 'costed_by_arun') ? (b.chefApprovedBy || currentUser.name) : b.chefApprovedBy,
-          chefStampSerial: (status === 'forwarded_to_accounts' || status === 'costed_by_arun') ? (b.chefStampSerial || `CPH-CHEF-STAMP-${b.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`) : b.chefStampSerial,
-          arunCostedAt: status === 'costed_by_arun' || status === 'approved'
-            ? new Date().toISOString()
-            : b.arunCostedAt,
-          arunCostedBy: status === 'costed_by_arun' || status === 'approved'
-            ? currentUser.name
-            : b.arunCostedBy,
-          arunApprovedAt: status === 'costed_by_arun' || status === 'approved'
-            ? new Date().toISOString()
-            : b.arunApprovedAt,
-          postingReportGenerated: (status === 'costed_by_arun' || status === 'approved') ? true : b.postingReportGenerated,
-          postingReportNumber: (status === 'costed_by_arun' || status === 'approved') 
-            ? (b.postingReportNumber || `CPH-GL-POST-${b.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`) 
-            : b.postingReportNumber,
-          glPostingDate: (status === 'costed_by_arun' || status === 'approved') 
-            ? (b.glPostingDate || new Date().toISOString()) 
-            : b.glPostingDate,
-        };
-      }
-      return b;
-    });
+          chefForwardedAt:
+            status === 'forwarded_to_accounts' || status === 'costed_by_arun'
+              ? currentBooking.chefForwardedAt || nowIso
+              : currentBooking.chefForwardedAt,
+          chefApproved:
+            status === 'forwarded_to_accounts' || status === 'costed_by_arun' ? true : currentBooking.chefApproved,
+          chefApprovedAt:
+            status === 'forwarded_to_accounts' || status === 'costed_by_arun'
+              ? currentBooking.chefApprovedAt || nowIso
+              : currentBooking.chefApprovedAt,
+          chefApprovedBy:
+            status === 'forwarded_to_accounts' || status === 'costed_by_arun'
+              ? currentBooking.chefApprovedBy || currentUser.name
+              : currentBooking.chefApprovedBy,
+          chefStampSerial:
+            status === 'forwarded_to_accounts' || status === 'costed_by_arun'
+              ? currentBooking.chefStampSerial ||
+                `CPH-CHEF-STAMP-${currentBooking.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`
+              : currentBooking.chefStampSerial,
+          arunCostedAt:
+            status === 'costed_by_arun' || status === 'approved' ? nowIso : currentBooking.arunCostedAt,
+          arunCostedBy:
+            status === 'costed_by_arun' || status === 'approved' ? currentUser.name : currentBooking.arunCostedBy,
+          arunApprovedAt:
+            status === 'costed_by_arun' || status === 'approved' ? nowIso : currentBooking.arunApprovedAt,
+          postingReportGenerated:
+            status === 'costed_by_arun' || status === 'approved' ? true : currentBooking.postingReportGenerated,
+          postingReportNumber:
+            status === 'costed_by_arun' || status === 'approved'
+              ? currentBooking.postingReportNumber ||
+                `CPH-GL-POST-${currentBooking.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`
+              : currentBooking.postingReportNumber,
+          glPostingDate:
+            status === 'costed_by_arun' || status === 'approved'
+              ? currentBooking.glPostingDate || nowIso
+              : currentBooking.glPostingDate,
+          updatedAt: nowIso,
+        }
+      : null;
 
+    const updatedBookings = updatedBookingRecord
+      ? AppStorage.saveBookingRecord(updatedBookingRecord)
+      : AppStorage.getBookings();
     setBookings(updatedBookings);
-    AppStorage.setBookings(updatedBookings);
 
     // Sync invoice if exists
     const targetBooking = updatedBookings.find(b => b.id === bookingId);
-    if (targetBooking) void pushBookingToCloud(targetBooking).catch((err) => console.error('Cloud sync warning:', err));
     if (targetBooking && invoices.some(i => i.bookingId === bookingId)) {
-      const updatedInvoices = invoices.map(inv => {
-        if (inv.bookingId === bookingId) {
+      invoices
+        .filter(inv => inv.bookingId === bookingId)
+        .forEach(inv => {
           const hallCost = calculateHallFixedCost(
             targetBooking.bookingHours,
             targetBooking.hallDirectCost,
@@ -786,20 +887,16 @@ export default function App() {
           const totalCost = actualCost + hallCost + targetBooking.decorAndAVCost + targetBooking.staffingCost;
           const grossProfit = inv.grandTotal - totalCost;
           const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
-          const updatedInv = {
+          AppStorage.saveInvoiceRecord({
             ...inv,
             internalTotalCost: totalCost,
             internalGrossProfit: grossProfit,
             internalProfitMarginPercent: margin,
             internalFoodCostPercent: inv.grandTotal > 0 ? (actualCost / inv.grandTotal) * 100 : 0,
-          };
-          void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
-          return updatedInv;
-        }
-        return inv;
-      });
-      setInvoices(updatedInvoices);
-      AppStorage.setInvoices(updatedInvoices);
+            updatedAt: nowIso,
+          });
+        });
+      setInvoices(AppStorage.getInvoices());
     }
 
     const actionTitle = status === 'forwarded_to_accounts'
@@ -840,42 +937,43 @@ export default function App() {
     }
 
     const nowIso = new Date().toISOString();
-    const updatedBookings = bookings.map(b => {
-      if (b.id !== bookingId) return b;
-      const reportNum = b.postingReportNumber || `CPH-GL-POST-${b.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`;
-      return {
-        ...b,
-        bookingHours: payload.bookingHours,
-        hallCostPerHour: payload.hallCostPerHour,
-        hallDirectCost: payload.hallDirectCost,
-        beverageCostTotal: payload.beverageCostTotal,
-        decorAndAVCost: payload.decorAndAVCost,
-        staffingCost: payload.staffingCost,
-        foodCostActualTotal: 0,
-        chefUsageLogged: false,
-        costingStatus: 'costed_by_arun' as const,
-        arunAccountsNotes: payload.arunNotes,
-        arunCostedAt: nowIso,
-        arunCostedBy: currentUser.name,
-        arunApproved: true,
-        arunApprovedAt: nowIso,
-        postingReportGenerated: true,
-        postingReportNumber: reportNum,
-        glPostingDate: b.glPostingDate || nowIso,
-        lockDetails: {
-          isLocked: true,
-          lockedAt: nowIso,
-          lockedBy: currentUser.name,
-          lockStage: 'accounts_costed' as const,
-        },
-      };
-    });
+    const existingTarget = AppStorage.getBookings().find(b => b.id === bookingId);
+    if (!existingTarget) return;
 
+    const reportNum =
+      existingTarget.postingReportNumber ||
+      `CPH-GL-POST-${existingTarget.bookingNumber.replace(/[^0-9]/g, '') || Date.now()}`;
+
+    const updatedBookings = AppStorage.saveBookingRecord({
+      ...existingTarget,
+      bookingHours: payload.bookingHours,
+      hallCostPerHour: payload.hallCostPerHour,
+      hallDirectCost: payload.hallDirectCost,
+      beverageCostTotal: payload.beverageCostTotal,
+      decorAndAVCost: payload.decorAndAVCost,
+      staffingCost: payload.staffingCost,
+      foodCostActualTotal: 0,
+      chefUsageLogged: false,
+      costingStatus: 'costed_by_arun',
+      arunAccountsNotes: payload.arunNotes,
+      arunCostedAt: nowIso,
+      arunCostedBy: currentUser.name,
+      arunApproved: true,
+      arunApprovedAt: nowIso,
+      postingReportGenerated: true,
+      postingReportNumber: reportNum,
+      glPostingDate: existingTarget.glPostingDate || nowIso,
+      updatedAt: nowIso,
+      lockDetails: {
+        isLocked: true,
+        lockedAt: nowIso,
+        lockedBy: currentUser.name,
+        lockStage: 'accounts_costed',
+      },
+    });
     setBookings(updatedBookings);
-    AppStorage.setBookings(updatedBookings);
 
     const targetBooking = updatedBookings.find(b => b.id === bookingId);
-    if (targetBooking) void pushBookingToCloud(targetBooking).catch((err) => console.error('Cloud sync warning:', err));
     if (targetBooking && chefUsageModalBooking?.id === bookingId) {
       setChefUsageModalBooking(targetBooking);
     }
@@ -886,22 +984,21 @@ export default function App() {
         payload.beverageCostTotal +
         payload.decorAndAVCost +
         payload.staffingCost;
-      const updatedInvoices = invoices.map(inv => {
-        if (inv.bookingId !== bookingId) return inv;
-        const grossProfit = inv.grandTotal - totalDirect;
-        const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
-        const updatedInv = {
-          ...inv,
-          internalTotalCost: totalDirect,
-          internalGrossProfit: grossProfit,
-          internalProfitMarginPercent: margin,
-          internalFoodCostPercent: 0,
-        };
-        void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
-        return updatedInv;
-      });
-      setInvoices(updatedInvoices);
-      AppStorage.setInvoices(updatedInvoices);
+      invoices
+        .filter(inv => inv.bookingId === bookingId)
+        .forEach(inv => {
+          const grossProfit = inv.grandTotal - totalDirect;
+          const margin = inv.grandTotal > 0 ? (grossProfit / inv.grandTotal) * 100 : 0;
+          AppStorage.saveInvoiceRecord({
+            ...inv,
+            internalTotalCost: totalDirect,
+            internalGrossProfit: grossProfit,
+            internalProfitMarginPercent: margin,
+            internalFoodCostPercent: 0,
+            updatedAt: nowIso,
+          });
+        });
+      setInvoices(AppStorage.getInvoices());
     }
 
     const totalHallAndExtras =
@@ -943,42 +1040,32 @@ export default function App() {
   };
 
   const handleUpdatePaymentStatus = (invoiceId: string, status: Invoice['status'], depositPaid: number) => {
-    const updatedInvoices = invoices.map(i => {
-      if (i.id === invoiceId) {
-        const balanceDue = Math.max(0, i.grandTotal - depositPaid);
-        const updatedInv = {
-          ...i,
-          status,
-          depositPaid,
-          balanceDue,
-        };
-        void pushInvoiceToCloud(updatedInv).catch((err) => console.error('Cloud sync warning:', err));
-        return updatedInv;
-      }
-      return i;
-    });
-    setInvoices(updatedInvoices);
-    AppStorage.setInvoices(updatedInvoices);
-
-    const inv = invoices.find(i => i.id === invoiceId);
+    const nowIso = new Date().toISOString();
+    const inv = AppStorage.getInvoices().find(i => i.id === invoiceId);
     if (inv) {
-      const updatedBookings = bookings.map(b => {
-        if (b.id === inv.bookingId) {
-          const totalBill = b.totalBillPayable ?? getBookingPaymentSummary(b).totalBill;
-          const remaining = Math.max(0, parseFloat((totalBill - depositPaid).toFixed(2)));
-          const updatedBk = {
-            ...b,
-            depositPaid,
-            balanceToPay: remaining,
-            finalPaymentConfirmed: totalBill > 0 ? remaining <= 0.01 : Boolean(b.finalPaymentConfirmed),
-          };
-          void pushBookingToCloud(updatedBk).catch((err) => console.error('Cloud sync warning:', err));
-          return updatedBk;
-        }
-        return b;
+      const balanceDue = Math.max(0, inv.grandTotal - depositPaid);
+      AppStorage.saveInvoiceRecord({
+        ...inv,
+        status,
+        depositPaid,
+        balanceDue,
+        updatedAt: nowIso,
       });
-      setBookings(updatedBookings);
-      AppStorage.setBookings(updatedBookings);
+      setInvoices(AppStorage.getInvoices());
+
+      const linkedBooking = AppStorage.getBookings().find(b => b.id === inv.bookingId);
+      if (linkedBooking) {
+        const totalBill = linkedBooking.totalBillPayable ?? getBookingPaymentSummary(linkedBooking).totalBill;
+        const remaining = Math.max(0, parseFloat((totalBill - depositPaid).toFixed(2)));
+        const nextBookings = AppStorage.saveBookingRecord({
+          ...linkedBooking,
+          depositPaid,
+          balanceToPay: remaining,
+          finalPaymentConfirmed: totalBill > 0 ? remaining <= 0.01 : Boolean(linkedBooking.finalPaymentConfirmed),
+          updatedAt: nowIso,
+        });
+        setBookings(nextBookings);
+      }
     }
 
     AppStorage.addAuditLog(
@@ -1144,6 +1231,178 @@ export default function App() {
                 <span className="hidden sm:inline">Presentation PDF</span>
                 <span className="sm:hidden text-[11px]">Deck</span>
               </button>
+
+              {/* Header Cloud Vault Sync & Cross-Domain Snapshot Transfer Pill */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCloudPopoverOpen(!cloudPopoverOpen)}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-xl sm:rounded-full border font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    cloudStatus.lastError
+                      ? 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
+                      : cloudStatus.connected && cloudStatus.pendingCount === 0
+                      ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-900'
+                      : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
+                  }`}
+                  title="Cloud Sync & Cross-Domain Data Transfer"
+                >
+                  {cloudStatus.syncing ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : cloudStatus.connected ? (
+                    <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="hidden md:inline">
+                    {cloudStatus.syncing
+                      ? 'Syncing...'
+                      : cloudStatus.lastError
+                      ? 'Sync Issue'
+                      : cloudStatus.connected
+                      ? cloudStatus.pendingCount > 0
+                        ? `Pending (${cloudStatus.pendingCount})`
+                        : 'Cloud Synced'
+                      : cloudStatus.pendingCount > 0
+                      ? `Local (${cloudStatus.pendingCount})`
+                      : 'Local Only'}
+                  </span>
+                </button>
+
+                {cloudPopoverOpen && (
+                  <div className="fixed sm:absolute left-2 right-2 sm:left-auto top-14 sm:top-auto sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-3xl shadow-2xl border border-[#D5E5DE] p-4 z-50 space-y-3">
+                    <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#E2ECE7]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {cloudStatus.connected ? (
+                          <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
+                        ) : (
+                          <CloudOff className="w-4 h-4 text-amber-700 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-[#192A24] truncate">
+                            {cloudStatus.connected ? 'Cloud Vault Connected' : 'Local Browser Storage Mode'}
+                          </div>
+                          <div className="text-[11px] text-[#5A6F66] truncate">
+                            {cloudStatus.connected
+                              ? cloudStatus.email
+                              : `Domain: ${typeof window !== 'undefined' ? window.location.hostname : ''}`}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCloudPopoverOpen(false)}
+                        className="text-slate-400 hover:text-slate-600 p-1 rounded-full cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {!cloudStatus.connected && (
+                      <p className="text-[11px] text-[#3D5A4E] leading-relaxed bg-[#F4F8F6] p-2.5 rounded-xl border border-[#D5E5DE]">
+                        Browser storage is isolated per website address. Connect the same Google account in Cloud Vault across both sites, or use Snapshot Export &amp; Merge below to transfer records immediately.
+                      </p>
+                    )}
+
+                    {(cloudStatus.lastError || cloudFeedback) && (
+                      <div
+                        className={`p-2.5 rounded-xl border text-[11px] flex items-start gap-2 ${
+                          cloudFeedback?.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : 'bg-rose-50 border-rose-200 text-rose-900'
+                        }`}
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">
+                          {cloudFeedback?.text || cloudStatus.lastError}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      {cloudStatus.connected ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={cloudStatus.syncing || cloudAuthBusy}
+                            onClick={() => void runCloudSync()}
+                            className="flex-1 py-2 px-3 rounded-xl bg-[#236B50] hover:bg-[#1B553F] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${cloudStatus.syncing ? 'animate-spin' : ''}`} />
+                            <span>{cloudStatus.syncing ? 'Syncing...' : 'Sync Cloud Now'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cloudAuthBusy}
+                            onClick={() => void handleHeaderCloudSignOut()}
+                            className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>Disconnect</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={cloudAuthBusy}
+                          onClick={() => void handleHeaderCloudSignIn()}
+                          className="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#133829] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <LogIn className="w-3.5 h-3.5" />
+                          <span>{cloudAuthBusy ? 'Connecting...' : 'Connect Google Cloud Vault'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-[#E2ECE7] space-y-2">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-[#5A6F66]">
+                        Transfer Data (AI Studio ↔ Vercel)
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleHeaderExportSnapshot}
+                          className="py-2 px-2.5 rounded-xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#192A24] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#236B50]" />
+                          <span>Export Snapshot</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => headerMergeInputRef.current?.click()}
+                          className="py-2 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <GitMerge className="w-3.5 h-3.5" />
+                          <span>Merge Snapshot</span>
+                        </button>
+                      </div>
+                      <input
+                        ref={headerMergeInputRef}
+                        type="file"
+                        accept=".json,.enc.json"
+                        onChange={handleHeaderMergeSnapshot}
+                        className="hidden"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1 text-[10px] text-[#5A6F66]">
+                      <span>
+                        {cloudStatus.pendingCount > 0 ? `${cloudStatus.pendingCount} pending push` : 'All changes saved'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDataManagementSection('tombstones');
+                          setActiveTab('data_management');
+                          setCloudPopoverOpen(false);
+                        }}
+                        className="font-bold text-[#236B50] hover:underline cursor-pointer"
+                      >
+                        Open Data Vault →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Real-time Notification Bell */}
               <div className="relative">
@@ -1440,6 +1699,7 @@ export default function App() {
                 key="marketing_kpi_roas"
                 marketingReports={marketingReports}
                 bookings={bookings}
+                banquetLeads={banquetLeads}
                 currentUser={currentUser}
                 onSaveReport={handleSaveMarketingReport}
                 onSaveReportsBatch={handleSaveMarketingReportsBatch}
@@ -1459,6 +1719,7 @@ export default function App() {
                 key="marketing_lead_pipeline"
                 marketingReports={marketingReports}
                 bookings={bookings}
+                banquetLeads={banquetLeads}
                 currentUser={currentUser}
                 onSaveReport={handleSaveMarketingReport}
                 onSaveReportsBatch={handleSaveMarketingReportsBatch}
@@ -1478,6 +1739,7 @@ export default function App() {
                 key="marketing_guest_retargeting"
                 marketingReports={marketingReports}
                 bookings={bookings}
+                banquetLeads={banquetLeads}
                 currentUser={currentUser}
                 onSaveReport={handleSaveMarketingReport}
                 onSaveReportsBatch={handleSaveMarketingReportsBatch}

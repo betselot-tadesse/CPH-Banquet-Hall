@@ -31,6 +31,8 @@ import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
 import {
   DeletedTombstone,
   SyncCollectionName,
+  markRecordDirty,
+  pushMonthlyRevenueGoalToCloud,
   pushBookingToCloud,
   deleteBookingFromCloud,
   pushMarketingReportToCloud,
@@ -960,11 +962,12 @@ export class AppStorage {
 
   static saveIngredientRecord(ingredient: RawIngredient): void {
     this.removeDeletionTombstone('ingredients', ingredient.id);
+    const stamped: RawIngredient = { ...ingredient, updatedAt: new Date().toISOString() };
     const current = this.getIngredients();
-    const exists = current.some(i => i.id === ingredient.id);
-    const updated = exists ? current.map(i => (i.id === ingredient.id ? ingredient : i)) : [...current, ingredient];
+    const exists = current.some(i => i.id === stamped.id);
+    const updated = exists ? current.map(i => (i.id === stamped.id ? stamped : i)) : [...current, stamped];
     this.setIngredients(updated);
-    this.runCloudSync(pushIngredientToCloud(ingredient));
+    this.runCloudSync(pushIngredientToCloud(stamped));
   }
 
   static deleteIngredientRecord(ingredientId: string, actor?: UserProfile): void {
@@ -1001,18 +1004,25 @@ export class AppStorage {
     const perPack = target.subUnitsPerPackage || 1;
     const newCartons = parseFloat((newSubUnits / perPack).toFixed(2));
 
+    const nowIso = new Date().toISOString();
+    let updatedIngredient: RawIngredient | undefined;
     const updatedIngredients = ingredients.map(i => {
       if (i.id === ingredientId) {
-        return {
+        updatedIngredient = {
           ...i,
           stockSubUnits: newSubUnits,
           stockQuantity: newCartons,
+          updatedAt: nowIso,
         };
+        return updatedIngredient;
       }
       return i;
     });
 
     this.setIngredients(updatedIngredients);
+    if (updatedIngredient) {
+      this.runCloudSync(pushIngredientToCloud(updatedIngredient));
+    }
 
     // Record movement
     const movement: KitchenStockMovement = {
@@ -1048,13 +1058,15 @@ export class AppStorage {
     performedBy: string
   ): void {
     const ingredients = this.getIngredients();
+    const nowIso = new Date().toISOString();
+    let updatedIngredient: RawIngredient | undefined;
     const updated = ingredients.map(i => {
       if (i.id === ingredientId) {
         const perPack = i.subUnitsPerPackage || 1;
         const currentSubUnits = i.stockSubUnits !== undefined ? i.stockSubUnits : i.stockQuantity * perPack;
         const newSubUnits = currentSubUnits + subUnitsToAdd;
         const newCartons = parseFloat((newSubUnits / perPack).toFixed(2));
-        return {
+        updatedIngredient = {
           ...i,
           stockSubUnits: newSubUnits,
           stockQuantity: newCartons,
@@ -1063,13 +1075,18 @@ export class AppStorage {
           subUnitCostAED: costPerPackage > 0 ? parseFloat((costPerPackage / perPack).toFixed(2)) : i.subUnitCostAED,
           supplier: supplier || i.supplier,
           batchNumber: batchNumber || i.batchNumber,
-          lastPurchaseDate: new Date().toISOString().substring(0, 10),
+          lastPurchaseDate: nowIso.substring(0, 10),
+          updatedAt: nowIso,
         };
+        return updatedIngredient;
       }
       return i;
     });
 
     this.setIngredients(updated);
+    if (updatedIngredient) {
+      this.runCloudSync(pushIngredientToCloud(updatedIngredient));
+    }
 
     const target = ingredients.find(i => i.id === ingredientId);
     if (target) {
@@ -1129,11 +1146,12 @@ export class AppStorage {
 
   static saveRecipeRecord(recipe: RecipeMenuItem): void {
     this.removeDeletionTombstone('recipes', recipe.id);
+    const stamped: RecipeMenuItem = { ...recipe, updatedAt: new Date().toISOString() };
     const current = this.getRecipes();
-    const exists = current.some(r => r.id === recipe.id);
-    const updated = exists ? current.map(r => (r.id === recipe.id ? recipe : r)) : [recipe, ...current];
+    const exists = current.some(r => r.id === stamped.id);
+    const updated = exists ? current.map(r => (r.id === stamped.id ? stamped : r)) : [stamped, ...current];
     this.setRecipes(updated);
-    this.runCloudSync(pushRecipeToCloud(recipe));
+    this.runCloudSync(pushRecipeToCloud(stamped));
   }
 
   static deleteRecipeRecord(recipeId: string, actor?: UserProfile): void {
@@ -1429,13 +1447,18 @@ export class AppStorage {
 
   static saveBookingRecord(booking: BookingEvent): BookingEvent[] {
     this.removeDeletionTombstone('bookings', booking.id);
+    const stamped: BookingEvent = {
+      ...booking,
+      updatedAt: new Date().toISOString(),
+    };
     const current = this.getBookings();
-    const exists = current.some(b => b.id === booking.id);
-    const next = exists ? current.map(b => (b.id === booking.id ? booking : b)) : [booking, ...current];
+    const exists = current.some(b => b.id === stamped.id);
+    const next = exists ? current.map(b => (b.id === stamped.id ? stamped : b)) : [stamped, ...current];
     this.setBookings(next);
-    const saved = this.getBookings().find(b => b.id === booking.id) || booking;
+    const refreshedList = this.getBookings();
+    const saved = refreshedList.find(b => b.id === stamped.id) || stamped;
     this.runCloudSync(pushBookingToCloud(saved));
-    return next;
+    return refreshedList;
   }
 
   static deleteBookingRecord(bookingId: string, actor?: UserProfile): BookingEvent[] {
@@ -1492,6 +1515,7 @@ export class AppStorage {
     const preFp = getFunctionProspectusFinancials(target);
     const shouldFreezeFp = payment.paymentType === 'balance' || Boolean(target.partyEnded) || Boolean(target.finalPaymentConfirmed);
 
+    const nowIso = new Date().toISOString();
     const updatedBookings = bookings.map(b => {
       if (b.id === bookingId) {
         const nextBooking: BookingEvent = {
@@ -1501,6 +1525,7 @@ export class AppStorage {
           fpPrePartyAdvancePaid: b.fpPrePartyAdvancePaid ?? (shouldFreezeFp ? preFp.fpAdvancePaid : undefined),
           fpPrePartyAdvanceMode: b.fpPrePartyAdvanceMode ?? (shouldFreezeFp ? (preFp.fpAdvanceMode || undefined) : undefined),
           isTentative: false, // Advance received confirms tentative hold
+          updatedAt: nowIso,
         };
         const nextSummary = getBookingPaymentSummary(nextBooking);
         return {
@@ -1550,14 +1575,16 @@ export class AppStorage {
       throw new Error('Completed banquet bookings cannot be cancelled.');
     }
 
+    const nowIso = new Date().toISOString();
     const updated: BookingEvent = {
       ...target,
       status: 'cancelled',
       cancellationReason: policy.reason,
       cancellationPolicy: policy,
-      cancelledAt: new Date().toISOString(),
+      cancelledAt: nowIso,
       cancelledBy: user?.name || policy.cancelledBy || 'F&B Supervisor',
       isTentative: false,
+      updatedAt: nowIso,
     };
 
     const nextBookings = bookings.map(b => b.id === bookingId ? updated : b);
@@ -1585,16 +1612,18 @@ export class AppStorage {
   // Booking Lock: Request & GM Approve
   static requestUnlock(bookingId: string, reason: string, user?: UserProfile): void {
     const bookings = this.getBookings();
+    const nowIso = new Date().toISOString();
     const updated = bookings.map(b => {
       if (b.id === bookingId) {
         return {
           ...b,
+          updatedAt: nowIso,
           lockDetails: {
             ...(b.lockDetails || { isLocked: true }),
             unlockRequested: true,
             unlockRequestReason: reason,
             unlockRequestedBy: user?.name || 'Staff',
-            unlockRequestedAt: new Date().toISOString(),
+            unlockRequestedAt: nowIso,
           }
         };
       }
@@ -1623,14 +1652,16 @@ export class AppStorage {
 
   static approveUnlock(bookingId: string, gmUser?: UserProfile): void {
     const bookings = this.getBookings();
+    const nowIso = new Date().toISOString();
     const updated = bookings.map(b => {
       if (b.id === bookingId) {
         return {
           ...b,
+          updatedAt: nowIso,
           lockDetails: {
             isLocked: false,
             unlockApprovedBy: gmUser?.name || 'Abhishek Kumar (GM)',
-            unlockApprovedAt: new Date().toISOString(),
+            unlockApprovedAt: nowIso,
           }
         };
       }
@@ -1941,11 +1972,12 @@ export class AppStorage {
 
   static saveInvoiceRecord(invoice: Invoice): void {
     this.removeDeletionTombstone('invoices', invoice.id);
+    const stamped: Invoice = { ...invoice, updatedAt: new Date().toISOString() };
     const current = this.getInvoices();
-    const exists = current.some(i => i.id === invoice.id);
-    const updated = exists ? current.map(i => (i.id === invoice.id ? invoice : i)) : [invoice, ...current];
+    const exists = current.some(i => i.id === stamped.id);
+    const updated = exists ? current.map(i => (i.id === stamped.id ? stamped : i)) : [stamped, ...current];
     this.setInvoices(updated);
-    this.runCloudSync(pushInvoiceToCloud(invoice));
+    this.runCloudSync(pushInvoiceToCloud(stamped));
   }
 
   static deleteInvoiceRecord(invoiceId: string, actor?: UserProfile): void {
@@ -2035,6 +2067,7 @@ export class AppStorage {
       marketingReports: this.getMarketingReports(),
       banquetLeads: this.getBanquetLeads(),
       deletedTombstones: this.getDeletedTombstones(),
+      monthlyRevenueGoal: this.getMonthlyRevenueGoal(),
     };
     const encryptedContent = encryptPayload(fullState);
     const blob = new Blob([encryptedContent], { type: 'application/json' });
@@ -2042,32 +2075,194 @@ export class AppStorage {
     return { blob, filename };
   }
 
+  private static extractSnapshotTimestampMs(item: unknown): number {
+    if (!item || typeof item !== 'object') return 0;
+    const rec = item as Record<string, unknown>;
+    const keys = [
+      rec.updatedAt,
+      rec.insertedAt,
+      rec.lastFollowUpAt,
+      rec.arunCostedAt,
+      rec.chefApprovedAt,
+      rec.partyEndedAt,
+      rec.finalSettledAt,
+      rec.cancelledAt,
+      rec.createdAt,
+    ];
+    let best = 0;
+    for (const val of keys) {
+      if (typeof val === 'string' && val.trim()) {
+        const parsed = Date.parse(val);
+        if (Number.isFinite(parsed) && parsed > best) best = parsed;
+      }
+    }
+    return best;
+  }
+
+  private static parseSnapshotPayload(jsonContent: string): Record<string, unknown> {
+    if (jsonContent.includes('dataBlock')) {
+      return decryptPayload<Record<string, unknown>>(jsonContent);
+    }
+    return JSON.parse(jsonContent) as Record<string, unknown>;
+  }
+
   static restoreFromEncryptedJson(jsonContent: string): { success: boolean; message: string } {
     try {
-      // Check if encrypted envelop or raw
-      let payloadData: any;
-      if (jsonContent.includes('dataBlock')) {
-        payloadData = decryptPayload(jsonContent);
-      } else {
-        payloadData = JSON.parse(jsonContent);
-      }
+      const payloadData = this.parseSnapshotPayload(jsonContent);
 
-      if (payloadData.deletedTombstones) this.setDeletedTombstones(payloadData.deletedTombstones);
-      if (payloadData.roles) this.setRoles(payloadData.roles);
-      if (payloadData.users) this.setUsers(payloadData.users);
-      if (payloadData.halls) this.setHalls(payloadData.halls);
-      if (payloadData.ingredients) this.setIngredients(payloadData.ingredients);
-      if (payloadData.recipes) this.setRecipes(payloadData.recipes);
-      if (payloadData.packages) this.setPackages(payloadData.packages);
-      if (payloadData.bookings) this.setBookings(payloadData.bookings);
-      if (payloadData.invoices) this.setInvoices(payloadData.invoices);
-      if (payloadData.marketingReports) this.setMarketingReports(payloadData.marketingReports);
-      if (payloadData.banquetLeads) this.saveBanquetLeads(payloadData.banquetLeads);
+      if (Array.isArray(payloadData.deletedTombstones)) this.setDeletedTombstones(payloadData.deletedTombstones as DeletedTombstone[]);
+      if (Array.isArray(payloadData.roles)) {
+        const roles = payloadData.roles as RoleDefinition[];
+        this.setRoles(roles);
+        roles.forEach((r) => markRecordDirty('roles', r.id));
+      }
+      if (Array.isArray(payloadData.users)) {
+        const users = payloadData.users as UserProfile[];
+        this.setUsers(users);
+        users.forEach((u) => markRecordDirty('staffUsers', u.id));
+      }
+      if (Array.isArray(payloadData.halls)) this.setHalls(payloadData.halls as BanquetHall[]);
+      if (Array.isArray(payloadData.ingredients)) {
+        const ings = payloadData.ingredients as RawIngredient[];
+        this.setIngredients(ings);
+        ings.forEach((i) => markRecordDirty('ingredients', i.id));
+      }
+      if (Array.isArray(payloadData.recipes)) {
+        const recs = payloadData.recipes as RecipeMenuItem[];
+        this.setRecipes(recs);
+        recs.forEach((r) => markRecordDirty('recipes', r.id));
+      }
+      if (Array.isArray(payloadData.packages)) this.setPackages(payloadData.packages as BanquetPackage[]);
+      if (Array.isArray(payloadData.bookings)) {
+        const bks = payloadData.bookings as BookingEvent[];
+        this.setBookings(bks);
+        bks.forEach((b) => markRecordDirty('bookings', b.id));
+      }
+      if (Array.isArray(payloadData.invoices)) {
+        const invs = payloadData.invoices as Invoice[];
+        this.setInvoices(invs);
+        invs.forEach((i) => markRecordDirty('invoices', i.id));
+      }
+      if (Array.isArray(payloadData.marketingReports)) {
+        const reps = payloadData.marketingReports as MetaAdMonthlyReport[];
+        this.setMarketingReports(reps);
+        reps.forEach((r) => markRecordDirty('marketingReports', r.id));
+      }
+      if (Array.isArray(payloadData.banquetLeads)) {
+        const leads = payloadData.banquetLeads as BanquetLead[];
+        this.saveBanquetLeads(leads);
+        leads.forEach((l) => markRecordDirty('banquetLeads', l.id));
+      }
+      if (typeof payloadData.monthlyRevenueGoal === 'number' && payloadData.monthlyRevenueGoal > 0) {
+        this.setMonthlyRevenueGoal(payloadData.monthlyRevenueGoal);
+      }
 
       this.addAuditLog('System Restored from Backup', 'Successfully decrypted and restored database records from backup file.', 'Security');
       return { success: true, message: 'Database successfully restored from verified encrypted snapshot.' };
-    } catch (e: any) {
-      return { success: false, message: `Decryption or restore failed: ${e.message}` };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Invalid file';
+      return { success: false, message: `Decryption or restore failed: ${msg}` };
+    }
+  }
+
+  static mergeFromEncryptedJson(
+    jsonContent: string
+  ): { success: boolean; message: string; addedCount?: number; updatedCount?: number } {
+    try {
+      const payloadData = this.parseSnapshotPayload(jsonContent);
+      let addedCount = 0;
+      let updatedCount = 0;
+
+      // Merge deletion tombstones first
+      const existingTombstones = this.getDeletedTombstones();
+      const incomingTombstones = Array.isArray(payloadData.deletedTombstones)
+        ? (payloadData.deletedTombstones as DeletedTombstone[])
+        : [];
+      const tombMap = new Map<string, DeletedTombstone>();
+      [...existingTombstones, ...incomingTombstones].forEach((t) => {
+        if (t && t.collectionName && t.recordId) {
+          tombMap.set(`${t.collectionName}__${t.recordId}`, t);
+        }
+      });
+      const mergedTombstones = Array.from(tombMap.values());
+      this.setDeletedTombstones(mergedTombstones);
+
+      const tombSetFor = (col: SyncCollectionName) =>
+        new Set(mergedTombstones.filter((t) => t.collectionName === col).map((t) => t.recordId));
+
+      const mergeCollection = <T extends { id: string }>(
+        col: SyncCollectionName,
+        localList: T[],
+        incomingRaw: unknown,
+        keyFn?: (item: T) => string
+      ): T[] => {
+        if (!Array.isArray(incomingRaw)) return localList;
+        const tombSet = tombSetFor(col);
+        const map = new Map<string, T>();
+        const secondaryMap = new Map<string, string>();
+        for (const item of localList) {
+          if (item && typeof item.id === 'string' && !tombSet.has(item.id)) {
+            map.set(item.id, item);
+            if (keyFn) {
+              const k = keyFn(item);
+              if (k) secondaryMap.set(k, item.id);
+            }
+          }
+        }
+        for (const rawItem of incomingRaw) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
+          const inc = rawItem as T;
+          if (typeof inc.id !== 'string' || !inc.id || tombSet.has(inc.id)) continue;
+          const secondaryId = !map.has(inc.id) && keyFn ? secondaryMap.get(keyFn(inc)) : undefined;
+          const existingId = map.has(inc.id) ? inc.id : secondaryId;
+          if (!existingId) {
+            map.set(inc.id, inc);
+            markRecordDirty(col, inc.id);
+            addedCount += 1;
+          } else {
+            const existing = map.get(existingId)!;
+            const incTs = this.extractSnapshotTimestampMs(inc);
+            const curTs = this.extractSnapshotTimestampMs(existing);
+            if (incTs > curTs + 500) {
+              const normalized = existingId !== inc.id ? ({ ...inc, id: existingId } as T) : inc;
+              map.set(existingId, normalized);
+              markRecordDirty(col, existingId);
+              updatedCount += 1;
+            }
+          }
+        }
+        return Array.from(map.values());
+      };
+
+      this.setRoles(mergeCollection('roles', this.getRoles(), payloadData.roles));
+      this.setUsers(mergeCollection('staffUsers', this.getUsers(), payloadData.users));
+      this.setIngredients(mergeCollection('ingredients', this.getIngredients(), payloadData.ingredients));
+      this.setRecipes(mergeCollection('recipes', this.getRecipes(), payloadData.recipes));
+      this.setBookings(mergeCollection('bookings', this.getBookings(), payloadData.bookings));
+      this.setInvoices(mergeCollection('invoices', this.getInvoices(), payloadData.invoices));
+      this.setMarketingReports(
+        mergeCollection('marketingReports', this.getMarketingReports(), payloadData.marketingReports, (r) => r.monthKey)
+      );
+      this.saveBanquetLeads(mergeCollection('banquetLeads', this.getBanquetLeads(), payloadData.banquetLeads));
+
+      if (typeof payloadData.monthlyRevenueGoal === 'number' && payloadData.monthlyRevenueGoal > 0) {
+        this.setMonthlyRevenueGoal(payloadData.monthlyRevenueGoal);
+      }
+
+      this.addAuditLog(
+        'Merged Snapshot Data',
+        `Merged snapshot cleanly (+${addedCount} added, ${updatedCount} newer updated) without overwriting existing records.`,
+        'Security'
+      );
+      return {
+        success: true,
+        addedCount,
+        updatedCount,
+        message: `Merged snapshot cleanly: ${addedCount} new record(s) added, ${updatedCount} newer record(s) updated.`,
+      };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Invalid snapshot file';
+      return { success: false, message: `Snapshot merge failed: ${msg}` };
     }
   }
 
@@ -2098,14 +2293,15 @@ export class AppStorage {
 
   static saveMarketingReport(report: MetaAdMonthlyReport): void {
     this.removeDeletionTombstone('marketingReports', report.id);
+    const stamped: MetaAdMonthlyReport = { ...report, updatedAt: new Date().toISOString() };
     const current = this.getMarketingReports();
-    const exists = current.some(r => r.monthKey === report.monthKey || r.id === report.id);
+    const exists = current.some(r => r.monthKey === stamped.monthKey || r.id === stamped.id);
     const updated = exists 
-      ? current.map(r => (r.monthKey === report.monthKey || r.id === report.id) ? report : r)
-      : [report, ...current];
+      ? current.map(r => (r.monthKey === stamped.monthKey || r.id === stamped.id) ? stamped : r)
+      : [stamped, ...current];
     updated.sort((a, b) => (b.monthKey || '').localeCompare(a.monthKey || ''));
     saveToStorage(STORAGE_KEYS.MARKETING_REPORTS, updated);
-    this.runCloudSync(pushMarketingReportToCloud(report));
+    this.runCloudSync(pushMarketingReportToCloud(stamped));
   }
 
   static deleteMarketingReportRecord(reportId: string, actor?: UserProfile): void {
@@ -2130,11 +2326,14 @@ export class AppStorage {
     }
   }
 
-  static setMonthlyRevenueGoal(goal: number): void {
+  static setMonthlyRevenueGoal(goal: number, fromCloudSync: boolean = false): void {
     try {
       if (goal > 0 && typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(STORAGE_KEYS.MONTHLY_REVENUE_GOAL, goal.toString());
         window.dispatchEvent(new Event('banquet-goal-updated'));
+        if (!fromCloudSync) {
+          this.runCloudSync(pushMonthlyRevenueGoalToCloud(goal));
+        }
       }
     } catch (e) {
       console.error('Failed to save monthly revenue goal', e);
@@ -2237,17 +2436,18 @@ export class AppStorage {
 
   static saveBanquetLead(lead: BanquetLead): BanquetLead {
     this.removeDeletionTombstone('banquetLeads', lead.id);
+    const stamped: BanquetLead = { ...lead, updatedAt: new Date().toISOString() };
     const leads = this.getBanquetLeads();
-    const index = leads.findIndex(l => l.id === lead.id);
+    const index = leads.findIndex(l => l.id === stamped.id);
     let updated: BanquetLead[];
     if (index >= 0) {
-      updated = leads.map(l => l.id === lead.id ? lead : l);
+      updated = leads.map(l => l.id === stamped.id ? stamped : l);
     } else {
-      updated = [lead, ...leads];
+      updated = [stamped, ...leads];
     }
     this.saveBanquetLeads(updated);
-    this.runCloudSync(pushLeadToCloud(lead));
-    return lead;
+    this.runCloudSync(pushLeadToCloud(stamped));
+    return stamped;
   }
 
   static updateLeadStage(leadId: string, stage: InquiryStage, user?: UserProfile): BanquetLead | null {
@@ -2255,10 +2455,12 @@ export class AppStorage {
     const target = leads.find(l => l.id === leadId);
     if (!target) return null;
 
+    const nowIso = new Date().toISOString();
     const updated: BanquetLead = {
       ...target,
       stage,
-      lastFollowUpAt: new Date().toISOString(),
+      lastFollowUpAt: nowIso,
+      updatedAt: nowIso,
     };
     this.saveBanquetLeads(leads.map(l => l.id === leadId ? updated : l));
     this.runCloudSync(pushLeadToCloud(updated));
@@ -2381,6 +2583,9 @@ export class AppStorage {
       createdAt: new Date().toISOString(),
     };
 
+    const convNowIso = new Date().toISOString();
+    newBooking.updatedAt = convNowIso;
+
     // Save new booking
     this.removeDeletionTombstone('bookings', newBooking.id);
     this.setBookings([newBooking, ...bookings]);
@@ -2391,7 +2596,8 @@ export class AppStorage {
       ...lead,
       stage: 'converted_won',
       convertedBookingId: newBookingId,
-      notes: `${lead.notes || ''} [Converted to Booking ${bookingNum} on ${new Date().toISOString().substring(0, 10)}]`,
+      updatedAt: convNowIso,
+      notes: `${lead.notes || ''} [Converted to Booking ${bookingNum} on ${convNowIso.substring(0, 10)}]`,
     };
     this.saveBanquetLeads(leads.map(l => l.id === leadId ? updatedLead : l));
     this.runCloudSync(pushLeadToCloud(updatedLead));

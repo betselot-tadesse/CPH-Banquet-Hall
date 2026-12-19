@@ -85,6 +85,7 @@ export const QuickCashSettlementModal: React.FC<QuickCashSettlementModalProps> =
         const refreshed = getBookingPaymentSummary(target);
         const finalSettled = markFullySettled || refreshed.balanceToPay <= 0.01;
 
+        const nowIso = new Date().toISOString();
         const updated: BookingEvent = {
           ...target,
           fpPrePartyTotalBill: target.fpPrePartyTotalBill ?? preFp.fpTotalBill,
@@ -94,11 +95,12 @@ export const QuickCashSettlementModal: React.FC<QuickCashSettlementModalProps> =
           totalBillPayable: refreshed.totalBill,
           finalPaymentConfirmed: finalSettled,
           balanceToPay: refreshed.balanceToPay,
+          finalSettledAt: finalSettled ? target.finalSettledAt || nowIso : target.finalSettledAt,
+          updatedAt: nowIso,
         };
 
-        currentBookings[targetIndex] = updated;
-        AppStorage.setBookings(currentBookings);
-        finalBooking = updated;
+        const savedList = AppStorage.saveBookingRecord(updated);
+        finalBooking = savedList.find(b => b.id === updated.id) || updated;
 
         // 3. Dismiss any active mandatory settlement notifications for this booking
         const notifications = AppStorage.getNotifications();

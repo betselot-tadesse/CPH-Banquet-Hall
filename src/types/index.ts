@@ -98,6 +98,7 @@ export interface RawIngredient {
   storageLocation?: string;        // e.g. "Walk-in Freezer #1", "Dry Store Room 2", "Chiller A"
   lastPurchaseDate?: string;
   batchNumber?: string;
+  updatedAt?: string;
 }
 
 export interface KitchenStockMovement {
@@ -164,6 +165,7 @@ export interface RecipeMenuItem {
   targetFoodCostPercent: number;
   description: string;
   dietary: ('Vegetarian' | 'Vegan' | 'Gluten-Free' | 'Halal' | 'Nut-Free')[];
+  updatedAt?: string;
 }
 
 export interface BanquetPackage {
@@ -395,6 +397,7 @@ export interface BookingEvent {
   isHistoricalManualEntry?: boolean;             // True if entered manually for pre-software banquet selling history
 
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface PaymentRecord {
@@ -507,6 +510,7 @@ export interface Invoice {
   internalGrossProfit: number;
   internalProfitMarginPercent: number;
   internalFoodCostPercent: number;
+  updatedAt?: string;
 }
 
 export interface BackupRecord {
@@ -580,6 +584,7 @@ export interface MetaAdMonthlyReport {
   campaigns?: MetaCampaignItem[];
   insertedAt: string;
   insertedBy: string;
+  updatedAt?: string;
 }
 
 export type GuestSegmentCategory = 
@@ -674,6 +679,7 @@ export interface BanquetLead {
   lastFollowUpAt?: string;
   convertedBookingId?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface BanquetFollowUpTemplate {

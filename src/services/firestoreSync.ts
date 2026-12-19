@@ -48,6 +48,7 @@ export interface CloudSyncStatus {
   syncing: boolean;
   lastSyncedAt: string | null;
   lastError: string | null;
+  pendingCount: number;
   cloudCounts: Record<SyncCollectionName, number>;
 }
 
@@ -61,6 +62,152 @@ const DEFAULT_COUNTS: Record<SyncCollectionName, number> = {
   staffUsers: 0,
   roles: 0,
 };
+
+const PENDING_SYNC_KEY = 'crystalplazabanquets_pending_sync_v1';
+
+interface PendingSyncQueue {
+  records: Record<SyncCollectionName, string[]>;
+  workspaceGoalDirty?: boolean;
+}
+
+function emptyPendingQueue(): PendingSyncQueue {
+  return {
+    records: {
+      bookings: [],
+      marketingReports: [],
+      banquetLeads: [],
+      ingredients: [],
+      recipes: [],
+      invoices: [],
+      staffUsers: [],
+      roles: [],
+    },
+    workspaceGoalDirty: false,
+  };
+}
+
+function loadPendingQueue(): PendingSyncQueue {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return emptyPendingQueue();
+    const raw = window.localStorage.getItem(PENDING_SYNC_KEY);
+    if (!raw) return emptyPendingQueue();
+    const parsed = JSON.parse(raw) as Partial<PendingSyncQueue>;
+    const base = emptyPendingQueue();
+    if (parsed && parsed.records && typeof parsed.records === 'object') {
+      (Object.keys(base.records) as SyncCollectionName[]).forEach((col) => {
+        const arr = parsed.records?.[col];
+        if (Array.isArray(arr)) {
+          base.records[col] = Array.from(new Set(arr.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+        }
+      });
+    }
+    base.workspaceGoalDirty = Boolean(parsed?.workspaceGoalDirty);
+    return base;
+  } catch {
+    return emptyPendingQueue();
+  }
+}
+
+function savePendingQueue(queue: PendingSyncQueue): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(queue));
+    }
+  } catch {
+    // Ignore quota errors on pending metadata
+  }
+}
+
+export interface CloudSyncEvent {
+  type: 'synced' | 'error' | 'pending_changed';
+  error?: string;
+  pendingCount: number;
+  syncedAt?: string;
+}
+
+type CloudSyncListener = (event: CloudSyncEvent) => void;
+const syncListeners = new Set<CloudSyncListener>();
+
+export function subscribeCloudSyncEvents(listener: CloudSyncListener): () => void {
+  syncListeners.add(listener);
+  return () => {
+    syncListeners.delete(listener);
+  };
+}
+
+function emitCloudEvent(event: Omit<CloudSyncEvent, 'pendingCount'>): void {
+  const pendingCount = getPendingSyncCount();
+  syncListeners.forEach((fn) => {
+    try {
+      fn({ ...event, pendingCount });
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function getPendingSyncCount(): number {
+  const q = loadPendingQueue();
+  const totalRecords = (Object.values(q.records) as string[][]).reduce((sum, arr) => sum + arr.length, 0);
+  return totalRecords + (q.workspaceGoalDirty ? 1 : 0);
+}
+
+export function getDirtyIdSet(col: SyncCollectionName): Set<string> {
+  const q = loadPendingQueue();
+  return new Set(q.records[col] || []);
+}
+
+export function markRecordDirty(col: SyncCollectionName, recordId: string): void {
+  if (!recordId) return;
+  const q = loadPendingQueue();
+  const safeId = sanitizeDocId(recordId);
+  const existing = q.records[col] || [];
+  if (!existing.includes(recordId) || !existing.includes(safeId)) {
+    q.records[col] = Array.from(new Set([...existing, recordId, safeId]));
+    savePendingQueue(q);
+    emitCloudEvent({ type: 'pending_changed' });
+  }
+}
+
+export function clearRecordDirty(col: SyncCollectionName, recordId: string): void {
+  if (!recordId) return;
+  const q = loadPendingQueue();
+  const safeId = sanitizeDocId(recordId);
+  const filtered = (q.records[col] || []).filter((id) => id !== recordId && id !== safeId);
+  if (filtered.length !== (q.records[col] || []).length) {
+    q.records[col] = filtered;
+    savePendingQueue(q);
+    emitCloudEvent({ type: 'pending_changed' });
+  }
+}
+
+export function markWorkspaceGoalDirty(): void {
+  const q = loadPendingQueue();
+  if (!q.workspaceGoalDirty) {
+    q.workspaceGoalDirty = true;
+    savePendingQueue(q);
+    emitCloudEvent({ type: 'pending_changed' });
+  }
+}
+
+export function parseFriendlySyncError(error: unknown): string {
+  let msg = error instanceof Error ? error.message : String(error || 'Unable to sync with Firestore.');
+  try {
+    const parsed = JSON.parse(msg);
+    if (parsed && typeof parsed === 'object' && parsed.error) {
+      msg = `${parsed.operationType || 'sync'}: ${parsed.error}`;
+    }
+  } catch {
+    // Plain error text
+  }
+  if (msg.includes('Missing or insufficient permissions')) {
+    return 'Cloud Vault permission check rejected an update. Make sure you are signed in with the workspace Google account.';
+  }
+  if (msg.includes('the client is offline') || msg.includes('Failed to get document because the client is offline')) {
+    return 'You appear to be offline. Changes are saved locally and queued for Cloud Sync.';
+  }
+  return msg;
+}
 
 // Track existing Firestore createdAt Timestamps so updates always preserve createdAt == existing().createdAt
 const createdAtCache = new Map<string, Timestamp>();
@@ -79,9 +226,24 @@ function truncateStr(val: unknown, maxLen: number): string | undefined {
   return val.length > maxLen ? val.slice(0, maxLen) : val;
 }
 
+function safeNonNegNum(val: unknown, fallback: number = 0): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return n;
+}
+
+function safeOptNum(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function cleanUndefinedDeep<T>(obj: T): T {
   if (Array.isArray(obj)) {
     return obj.map((item) => cleanUndefinedDeep(item)) as unknown as T;
+  }
+  if (typeof obj === 'number') {
+    return (Number.isFinite(obj) ? obj : 0) as unknown as T;
   }
   if (obj && typeof obj === 'object' && !(obj instanceof Timestamp)) {
     // Check for FieldValue sentinel (e.g. serverTimestamp)
@@ -91,6 +253,7 @@ function cleanUndefinedDeep<T>(obj: T): T {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
       if (value === undefined) continue;
+      if (typeof value === 'number' && !Number.isFinite(value)) continue;
       if (Array.isArray(value)) {
         result[key] = value.map((item) => cleanUndefinedDeep(item));
       } else if (
@@ -119,14 +282,22 @@ function timestampToIso(ts: unknown, fallback?: string): string {
   return fallback || new Date().toISOString();
 }
 
-export async function ensureWorkspaceDocument(monthlyRevenueGoal: number = 80000): Promise<string | null> {
+export async function ensureWorkspaceDocument(
+  monthlyRevenueGoal: number = 80000
+): Promise<{ uid: string; cloudMonthlyRevenueGoal?: number } | null> {
   const user = auth.currentUser;
   if (!user || !user.uid || !user.emailVerified) return null;
-  if (workspaceEnsuredUid === user.uid) return user.uid;
 
   const uid = sanitizeDocId(user.uid);
   const path = `workspaces/${uid}`;
   const ref = doc(db, 'workspaces', uid);
+
+  const q = loadPendingQueue();
+  const safeGoal = Number.isFinite(monthlyRevenueGoal) && monthlyRevenueGoal >= 0 ? monthlyRevenueGoal : 80000;
+
+  if (workspaceEnsuredUid === user.uid && !q.workspaceGoalDirty) {
+    return { uid };
+  }
 
   try {
     const snap = await getDoc(ref);
@@ -135,20 +306,60 @@ export async function ensureWorkspaceDocument(monthlyRevenueGoal: number = 80000
         ownerId: uid,
         ownerEmail: (user.email || '').slice(0, 200),
         hotelName: 'Crystal Plaza Banquets',
-        monthlyRevenueGoal: Number.isFinite(monthlyRevenueGoal) && monthlyRevenueGoal >= 0 ? monthlyRevenueGoal : 80000,
+        monthlyRevenueGoal: safeGoal,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else {
-      const data = snap.data();
-      if (data?.createdAt instanceof Timestamp) {
-        createdAtCache.set(path, data.createdAt);
+      if (q.workspaceGoalDirty) {
+        q.workspaceGoalDirty = false;
+        savePendingQueue(q);
       }
+      workspaceEnsuredUid = uid;
+      return { uid, cloudMonthlyRevenueGoal: safeGoal };
     }
+
+    const data = snap.data();
+    const existingCreatedAt = data?.createdAt instanceof Timestamp ? data.createdAt : serverTimestamp();
+    if (data?.createdAt instanceof Timestamp) {
+      createdAtCache.set(path, data.createdAt);
+    }
+
+    if (q.workspaceGoalDirty) {
+      await setDoc(ref, {
+        ownerId: uid,
+        ownerEmail: (typeof data?.ownerEmail === 'string' && data.ownerEmail ? data.ownerEmail : user.email || '').slice(0, 200),
+        hotelName: (typeof data?.hotelName === 'string' && data.hotelName ? data.hotelName : 'Crystal Plaza Banquets').slice(0, 120),
+        monthlyRevenueGoal: safeGoal,
+        createdAt: existingCreatedAt,
+        updatedAt: serverTimestamp(),
+      });
+      q.workspaceGoalDirty = false;
+      savePendingQueue(q);
+      emitCloudEvent({ type: 'synced', syncedAt: new Date().toISOString() });
+      workspaceEnsuredUid = uid;
+      return { uid, cloudMonthlyRevenueGoal: safeGoal };
+    }
+
     workspaceEnsuredUid = uid;
-    return uid;
+    const cloudGoal =
+      typeof data?.monthlyRevenueGoal === 'number' && Number.isFinite(data.monthlyRevenueGoal) && data.monthlyRevenueGoal > 0
+        ? data.monthlyRevenueGoal
+        : undefined;
+    return { uid, cloudMonthlyRevenueGoal: cloudGoal };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function pushMonthlyRevenueGoalToCloud(goal: number): Promise<void> {
+  markWorkspaceGoalDirty();
+  const user = auth.currentUser;
+  if (!user || !user.uid || !user.emailVerified) return;
+  try {
+    await ensureWorkspaceDocument(goal);
+  } catch (err) {
+    emitCloudEvent({ type: 'error', error: parseFriendlySyncError(err) });
+    throw err;
   }
 }
 
@@ -158,6 +369,7 @@ export function resetWorkspaceSyncCache(): void {
 }
 
 async function upsertDocWithTimestamp(
+  syncCollection: SyncCollectionName,
   collectionPath: string,
   docId: string,
   payloadBuilder: (uid: string, createdAtValue: unknown) => Record<string, unknown>
@@ -165,8 +377,9 @@ async function upsertDocWithTimestamp(
   const user = auth.currentUser;
   if (!user || !user.uid || !user.emailVerified) return;
 
-  const uid = await ensureWorkspaceDocument();
-  if (!uid) return;
+  const ensured = await ensureWorkspaceDocument();
+  if (!ensured) return;
+  const uid = ensured.uid;
 
   const safeId = sanitizeDocId(docId);
   const fullPath = `${collectionPath}/${safeId}`;
@@ -178,7 +391,6 @@ async function upsertDocWithTimestamp(
       const snap = await getDoc(ref);
       if (snap.exists()) {
         const snapData = snap.data();
-        // Do not attempt blocked update on locked terminal bookings unless admin
         if (
           collectionPath.endsWith('/bookings') &&
           (snapData?.status === 'cancelled' || snapData?.costingStatus === 'approved') &&
@@ -187,6 +399,7 @@ async function upsertDocWithTimestamp(
           if (snapData?.createdAt instanceof Timestamp) {
             createdAtCache.set(fullPath, snapData.createdAt);
           }
+          clearRecordDirty(syncCollection, docId);
           return;
         }
         if (snapData?.createdAt instanceof Timestamp) {
@@ -195,6 +408,8 @@ async function upsertDocWithTimestamp(
         }
       }
     } catch (error) {
+      const msg = parseFriendlySyncError(error);
+      emitCloudEvent({ type: 'error', error: msg });
       handleFirestoreError(error, OperationType.GET, fullPath);
     }
   }
@@ -211,7 +426,11 @@ async function upsertDocWithTimestamp(
 
   try {
     await setDoc(ref, sanitized);
+    clearRecordDirty(syncCollection, docId);
+    emitCloudEvent({ type: 'synced', syncedAt: new Date().toISOString() });
   } catch (error) {
+    const msg = parseFriendlySyncError(error);
+    emitCloudEvent({ type: 'error', error: msg });
     handleFirestoreError(error, existingCreatedAt ? OperationType.UPDATE : OperationType.CREATE, fullPath);
   }
 }
@@ -219,15 +438,17 @@ async function upsertDocWithTimestamp(
 async function deleteDocIfExists(collectionPath: string, docId: string): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.uid || !user.emailVerified) return;
-  const uid = await ensureWorkspaceDocument();
-  if (!uid) return;
+  const ensured = await ensureWorkspaceDocument();
+  if (!ensured) return;
 
   const safeId = sanitizeDocId(docId);
   const fullPath = `${collectionPath}/${safeId}`;
   try {
     await deleteDoc(doc(db, collectionPath, safeId));
     createdAtCache.delete(fullPath);
+    emitCloudEvent({ type: 'synced', syncedAt: new Date().toISOString() });
   } catch (error) {
+    emitCloudEvent({ type: 'error', error: parseFriendlySyncError(error) });
     handleFirestoreError(error, OperationType.DELETE, fullPath);
   }
 }
@@ -243,6 +464,7 @@ function serializeBooking(b: BookingEvent, uid: string, createdAtField: unknown)
   const normalizedTimeSlot = (['morning', 'evening', 'full_day'] as const).includes(b.timeSlot)
     ? b.timeSlot
     : 'evening';
+  const nowIso = new Date().toISOString();
   return {
     id: sanitizeDocId(b.id),
     ownerId: uid,
@@ -253,16 +475,16 @@ function serializeBooking(b: BookingEvent, uid: string, createdAtField: unknown)
     clientEmail: truncateStr(b.clientEmail, 160),
     clientCompany: truncateStr(b.clientCompany, 160),
     leadSource: truncateStr(b.leadSource, 120),
-    hallId: truncateStr(b.hallId, 128) || 'hall_cph1_first_floor',
+    hallId: truncateStr(b.hallId, 128) || 'hall_first_floor_big',
     hallName: truncateStr(b.hallName, 120) || 'First Floor Big Hall',
     hallOffer: truncateStr(b.hallOffer, 60),
     hallSection: truncateStr(b.hallSection, 120),
     bookingDate: truncateStr(b.bookingDate, 32),
-    eventDate: truncateStr(b.eventDate, 32) || new Date().toISOString().substring(0, 10),
+    eventDate: truncateStr(b.eventDate, 32) || nowIso.substring(0, 10),
     timeSlot: normalizedTimeSlot,
-    bookingHours: typeof b.bookingHours === 'number' && b.bookingHours >= 0 ? b.bookingHours : undefined,
+    bookingHours: b.bookingHours !== undefined ? safeNonNegNum(b.bookingHours, 0) : undefined,
     eventType: truncateStr(b.eventType, 120),
-    guestCount: Math.max(0, Number(b.guestCount) || 0),
+    guestCount: Math.max(0, safeNonNegNum(b.guestCount, 0)),
     agreementType: truncateStr(b.agreementType, 60),
     packageId: truncateStr(b.packageId, 128),
     buffetTier: truncateStr(b.buffetTier, 40),
@@ -270,26 +492,26 @@ function serializeBooking(b: BookingEvent, uid: string, createdAtField: unknown)
     selectedMenuName: truncateStr(b.selectedMenuName, 160),
     selectedFoodItems: Array.isArray(b.selectedFoodItems) ? b.selectedFoodItems.slice(0, 150) : undefined,
     customRecipeItemIds: Array.isArray(b.customRecipeItemIds) ? b.customRecipeItemIds.slice(0, 150) : undefined,
-    foodPricePerGuestCharged: b.foodPricePerGuestCharged,
-    packageFixedPriceCharged: b.packageFixedPriceCharged,
-    hallRentalCharged: b.hallRentalCharged,
-    hallCostPerHour: b.hallCostPerHour,
-    hallDirectCost: b.hallDirectCost,
-    foodCostPerGuestTheoretical: b.foodCostPerGuestTheoretical,
-    foodCostActualTotal: b.foodCostActualTotal,
-    decorAndAVCharged: b.decorAndAVCharged,
-    decorAndAVCost: b.decorAndAVCost,
-    beveragePriceCharged: b.beveragePriceCharged,
-    beverageCostTotal: b.beverageCostTotal,
-    staffingCost: b.staffingCost,
-    extraCharges: b.extraCharges,
-    discountAmount: b.discountAmount,
-    taxPercent: b.taxPercent,
-    municipalityFeePercent: b.municipalityFeePercent,
-    serviceChargePercent: b.serviceChargePercent,
-    depositPaid: b.depositPaid,
-    totalBillPayable: b.totalBillPayable,
-    balanceToPay: b.balanceToPay,
+    foodPricePerGuestCharged: safeOptNum(b.foodPricePerGuestCharged),
+    packageFixedPriceCharged: safeOptNum(b.packageFixedPriceCharged),
+    hallRentalCharged: safeOptNum(b.hallRentalCharged),
+    hallCostPerHour: safeOptNum(b.hallCostPerHour),
+    hallDirectCost: safeOptNum(b.hallDirectCost),
+    foodCostPerGuestTheoretical: safeOptNum(b.foodCostPerGuestTheoretical),
+    foodCostActualTotal: safeOptNum(b.foodCostActualTotal),
+    decorAndAVCharged: safeOptNum(b.decorAndAVCharged),
+    decorAndAVCost: safeOptNum(b.decorAndAVCost),
+    beveragePriceCharged: safeOptNum(b.beveragePriceCharged),
+    beverageCostTotal: safeOptNum(b.beverageCostTotal),
+    staffingCost: safeOptNum(b.staffingCost),
+    extraCharges: safeOptNum(b.extraCharges),
+    discountAmount: safeOptNum(b.discountAmount),
+    taxPercent: safeOptNum(b.taxPercent),
+    municipalityFeePercent: safeOptNum(b.municipalityFeePercent),
+    serviceChargePercent: safeOptNum(b.serviceChargePercent),
+    depositPaid: safeOptNum(b.depositPaid),
+    totalBillPayable: safeOptNum(b.totalBillPayable),
+    balanceToPay: safeOptNum(b.balanceToPay),
     hasFoodFromHotel: Boolean(b.hasFoodFromHotel),
     chefUsageLogged: typeof b.chefUsageLogged === 'boolean' ? b.chefUsageLogged : undefined,
     costingMethod: truncateStr(b.costingMethod, 60),
@@ -336,12 +558,12 @@ function serializeBooking(b: BookingEvent, uid: string, createdAtField: unknown)
     seatingStyle: truncateStr(b.seatingStyle, 120),
     stagePosition: truncateStr(b.stagePosition, 80),
     buffetPosition: truncateStr(b.buffetPosition, 80),
-    adultsCount: b.adultsCount,
-    kidsCount: b.kidsCount,
+    adultsCount: safeOptNum(b.adultsCount),
+    kidsCount: safeOptNum(b.kidsCount),
     advancePaymentMode: truncateStr(b.advancePaymentMode, 60),
     paymentTermsNotice: truncateStr(b.paymentTermsNotice, 300),
-    fpPrePartyTotalBill: b.fpPrePartyTotalBill,
-    fpPrePartyAdvancePaid: b.fpPrePartyAdvancePaid,
+    fpPrePartyTotalBill: safeOptNum(b.fpPrePartyTotalBill),
+    fpPrePartyAdvancePaid: safeOptNum(b.fpPrePartyAdvancePaid),
     fpPrePartyAdvanceMode: truncateStr(b.fpPrePartyAdvanceMode, 60),
     payments: Array.isArray(b.payments) ? b.payments.slice(0, 100) : undefined,
     chefPartyEntries: Array.isArray(b.chefPartyEntries) ? b.chefPartyEntries.slice(0, 150) : undefined,
@@ -353,15 +575,17 @@ function serializeBooking(b: BookingEvent, uid: string, createdAtField: unknown)
     guestCountRevision: b.guestCountRevision,
     lockDetails: b.lockDetails,
     clientCreatedAt: truncateStr(b.createdAt, 64),
+    clientUpdatedAt: truncateStr(b.updatedAt, 64) || nowIso,
     createdAt: createdAtField,
   };
 }
 
 function deserializeBooking(raw: Record<string, unknown>): BookingEvent {
-  const { ownerId: _o, updatedAt: _u, clientCreatedAt, createdAt, ...rest } = raw;
+  const { ownerId: _o, updatedAt, clientCreatedAt, clientUpdatedAt, createdAt, ...rest } = raw;
   return {
     ...(rest as unknown as BookingEvent),
     createdAt: typeof clientCreatedAt === 'string' && clientCreatedAt ? clientCreatedAt : timestampToIso(createdAt),
+    updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
   };
 }
 
@@ -371,22 +595,22 @@ function serializeMarketingReport(r: MetaAdMonthlyReport, uid: string, createdAt
     ownerId: uid,
     monthKey: r.monthKey,
     monthLabel: truncateStr(r.monthLabel, 60) || r.monthKey,
-    adSpendAED: Math.max(0, Number(r.adSpendAED) || 0),
-    impressions: Math.max(0, Number(r.impressions) || 0),
-    clicks: Math.max(0, Number(r.clicks) || 0),
-    leadsGenerated: Math.max(0, Number(r.leadsGenerated) || 0),
-    cprAED: Number(r.cprAED) || 0,
-    ctrPercent: Number(r.ctrPercent) || 0,
-    conversionRatePercent: r.conversionRatePercent,
-    roasMultiplier: r.roasMultiplier,
+    adSpendAED: safeNonNegNum(r.adSpendAED, 0),
+    impressions: safeNonNegNum(r.impressions, 0),
+    clicks: safeNonNegNum(r.clicks, 0),
+    leadsGenerated: safeNonNegNum(r.leadsGenerated, 0),
+    cprAED: safeNonNegNum(r.cprAED, 0),
+    ctrPercent: safeNonNegNum(r.ctrPercent, 0),
+    conversionRatePercent: safeOptNum(r.conversionRatePercent),
+    roasMultiplier: safeOptNum(r.roasMultiplier),
     historicalBanquetRevenue:
-      r.historicalBanquetRevenue !== undefined ? Math.max(0, Number(r.historicalBanquetRevenue) || 0) : undefined,
+      r.historicalBanquetRevenue !== undefined ? safeNonNegNum(r.historicalBanquetRevenue, 0) : undefined,
     historicalDirectCosts:
-      r.historicalDirectCosts !== undefined ? Math.max(0, Number(r.historicalDirectCosts) || 0) : undefined,
+      r.historicalDirectCosts !== undefined ? safeNonNegNum(r.historicalDirectCosts, 0) : undefined,
     historicalPartiesCount:
-      r.historicalPartiesCount !== undefined ? Math.max(0, Number(r.historicalPartiesCount) || 0) : undefined,
+      r.historicalPartiesCount !== undefined ? safeNonNegNum(r.historicalPartiesCount, 0) : undefined,
     historicalGuestsCount:
-      r.historicalGuestsCount !== undefined ? Math.max(0, Number(r.historicalGuestsCount) || 0) : undefined,
+      r.historicalGuestsCount !== undefined ? safeNonNegNum(r.historicalGuestsCount, 0) : undefined,
     hallBreakdown: Array.isArray(r.hallBreakdown) ? r.hallBreakdown.slice(0, 20) : undefined,
     campaigns: Array.isArray(r.campaigns) ? r.campaigns.slice(0, 60) : undefined,
     topPerformingCampaign: truncateStr(r.topPerformingCampaign, 240),
@@ -394,6 +618,7 @@ function serializeMarketingReport(r: MetaAdMonthlyReport, uid: string, createdAt
     platformBreakdown: r.platformBreakdown,
     insertedAt: truncateStr(r.insertedAt, 64),
     insertedBy: truncateStr(r.insertedBy, 120),
+    clientUpdatedAt: truncateStr(r.updatedAt || r.insertedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -410,8 +635,8 @@ function serializeBanquetLead(l: BanquetLead, uid: string, createdAtField: unkno
     adCampaignName: truncateStr(l.adCampaignName, 200),
     eventType: truncateStr(l.eventType, 120),
     targetEventDate: truncateStr(l.targetEventDate, 32),
-    estimatedGuests: Number(l.estimatedGuests) || 0,
-    budgetAED: l.budgetAED,
+    estimatedGuests: safeNonNegNum(l.estimatedGuests, 0),
+    budgetAED: safeOptNum(l.budgetAED),
     hallPreference: truncateStr(l.hallPreference, 120),
     buffetPreference: truncateStr(l.buffetPreference, 120),
     stage: truncateStr(l.stage, 60) || 'new_lead',
@@ -420,6 +645,7 @@ function serializeBanquetLead(l: BanquetLead, uid: string, createdAtField: unkno
     convertedBookingId: truncateStr(l.convertedBookingId, 128),
     lastFollowUpAt: truncateStr(l.lastFollowUpAt, 64),
     clientCreatedAt: truncateStr(l.createdAt, 64),
+    clientUpdatedAt: truncateStr(l.updatedAt || l.lastFollowUpAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -431,21 +657,22 @@ function serializeIngredient(ing: RawIngredient, uid: string, createdAtField: un
     name: truncateStr(ing.name, 160) || 'Ingredient',
     category: truncateStr(ing.category, 80),
     unit: truncateStr(ing.unit, 40) || 'kg',
-    costPerUnit: Math.max(0, Number(ing.costPerUnit) || 0),
-    stockQuantity: Number(ing.stockQuantity) || 0,
-    reorderLevel: Number(ing.reorderLevel) || 0,
+    costPerUnit: safeNonNegNum(ing.costPerUnit, 0),
+    stockQuantity: safeNonNegNum(ing.stockQuantity, 0),
+    reorderLevel: safeNonNegNum(ing.reorderLevel, 0),
     supplier: truncateStr(ing.supplier, 160),
-    wastageFactorPercent: Number(ing.wastageFactorPercent) || 0,
+    wastageFactorPercent: safeNonNegNum(ing.wastageFactorPercent, 0),
     packagingUnit: truncateStr(ing.packagingUnit, 60),
     subUnitName: truncateStr(ing.subUnitName, 80),
-    subUnitsPerPackage: ing.subUnitsPerPackage,
-    stockSubUnits: ing.stockSubUnits,
-    packageCostAED: ing.packageCostAED,
-    subUnitCostAED: ing.subUnitCostAED,
-    reorderSubUnits: ing.reorderSubUnits,
+    subUnitsPerPackage: safeOptNum(ing.subUnitsPerPackage),
+    stockSubUnits: safeOptNum(ing.stockSubUnits),
+    packageCostAED: safeOptNum(ing.packageCostAED),
+    subUnitCostAED: safeOptNum(ing.subUnitCostAED),
+    reorderSubUnits: safeOptNum(ing.reorderSubUnits),
     storageLocation: truncateStr(ing.storageLocation, 120),
     lastPurchaseDate: truncateStr(ing.lastPurchaseDate, 32),
     batchNumber: truncateStr(ing.batchNumber, 80),
+    clientUpdatedAt: truncateStr(ing.updatedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -456,15 +683,16 @@ function serializeRecipe(rec: RecipeMenuItem, uid: string, createdAtField: unkno
     ownerId: uid,
     name: truncateStr(rec.name, 160) || 'Recipe',
     category: truncateStr(rec.category, 80),
-    portionYield: Math.max(0, Number(rec.portionYield) || 1),
+    portionYield: safeNonNegNum(rec.portionYield, 1),
     ingredients: Array.isArray(rec.ingredients) ? rec.ingredients.slice(0, 100) : [],
-    prepLaborCostPerPortion: Number(rec.prepLaborCostPerPortion) || 0,
-    utilityOverheadPerPortion: Number(rec.utilityOverheadPerPortion) || 0,
-    totalCostPerPortion: Number(rec.totalCostPerPortion) || 0,
-    suggestedSellingPrice: Number(rec.suggestedSellingPrice) || 0,
-    targetFoodCostPercent: Number(rec.targetFoodCostPercent) || 0,
+    prepLaborCostPerPortion: safeNonNegNum(rec.prepLaborCostPerPortion, 0),
+    utilityOverheadPerPortion: safeNonNegNum(rec.utilityOverheadPerPortion, 0),
+    totalCostPerPortion: safeNonNegNum(rec.totalCostPerPortion, 0),
+    suggestedSellingPrice: safeNonNegNum(rec.suggestedSellingPrice, 0),
+    targetFoodCostPercent: safeNonNegNum(rec.targetFoodCostPercent, 0),
     description: truncateStr(rec.description, 1000),
     dietary: Array.isArray(rec.dietary) ? rec.dietary.slice(0, 20) : [],
+    clientUpdatedAt: truncateStr(rec.updatedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -488,24 +716,25 @@ function serializeInvoice(inv: Invoice, uid: string, createdAtField: unknown): R
     clientAddress: truncateStr(inv.clientAddress, 300),
     hallName: truncateStr(inv.hallName, 120),
     eventDate: truncateStr(inv.eventDate, 32),
-    guestCount: Number(inv.guestCount) || 0,
+    guestCount: safeNonNegNum(inv.guestCount, 0),
     buffetTier: truncateStr(inv.buffetTier, 80),
-    hallRental: Number(inv.hallRental) || 0,
-    foodAndBeverageTotal: Number(inv.foodAndBeverageTotal) || 0,
-    decorAndAVTotal: Number(inv.decorAndAVTotal) || 0,
-    staffAndServiceTotal: Number(inv.staffAndServiceTotal) || 0,
-    subtotal: Number(inv.subtotal) || 0,
-    discount: Number(inv.discount) || 0,
-    serviceCharge: Number(inv.serviceCharge) || 0,
-    municipalityFee: inv.municipalityFee,
-    taxAmount: Number(inv.taxAmount) || 0,
-    grandTotal: Math.max(0, Number(inv.grandTotal) || 0),
-    depositPaid: Number(inv.depositPaid) || 0,
-    balanceDue: Number(inv.balanceDue) || 0,
-    internalTotalCost: Number(inv.internalTotalCost) || 0,
-    internalGrossProfit: Number(inv.internalGrossProfit) || 0,
-    internalProfitMarginPercent: Number(inv.internalProfitMarginPercent) || 0,
-    internalFoodCostPercent: Number(inv.internalFoodCostPercent) || 0,
+    hallRental: safeNonNegNum(inv.hallRental, 0),
+    foodAndBeverageTotal: safeNonNegNum(inv.foodAndBeverageTotal, 0),
+    decorAndAVTotal: safeNonNegNum(inv.decorAndAVTotal, 0),
+    staffAndServiceTotal: safeNonNegNum(inv.staffAndServiceTotal, 0),
+    subtotal: safeNonNegNum(inv.subtotal, 0),
+    discount: safeNonNegNum(inv.discount, 0),
+    serviceCharge: safeNonNegNum(inv.serviceCharge, 0),
+    municipalityFee: safeOptNum(inv.municipalityFee),
+    taxAmount: safeNonNegNum(inv.taxAmount, 0),
+    grandTotal: safeNonNegNum(inv.grandTotal, 0),
+    depositPaid: safeNonNegNum(inv.depositPaid, 0),
+    balanceDue: safeNonNegNum(inv.balanceDue, 0),
+    internalTotalCost: safeNonNegNum(inv.internalTotalCost, 0),
+    internalGrossProfit: Number.isFinite(Number(inv.internalGrossProfit)) ? Number(inv.internalGrossProfit) : 0,
+    internalProfitMarginPercent: Number.isFinite(Number(inv.internalProfitMarginPercent)) ? Number(inv.internalProfitMarginPercent) : 0,
+    internalFoodCostPercent: Number.isFinite(Number(inv.internalFoodCostPercent)) ? Number(inv.internalFoodCostPercent) : 0,
+    clientUpdatedAt: truncateStr(inv.updatedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -527,7 +756,7 @@ function serializeStaffUser(u: UserProfile, uid: string, createdAtField: unknown
     isActive: u.isActive !== false,
     permissions: u.permissions || {},
     clientCreatedAt: truncateStr(u.createdAt, 64),
-    clientUpdatedAt: truncateStr(u.updatedAt, 64),
+    clientUpdatedAt: truncateStr(u.updatedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
@@ -543,25 +772,27 @@ function serializeRoleDef(r: RoleDefinition, uid: string, createdAtField: unknow
     createdBy: truncateStr(r.createdBy, 120),
     permissions: r.permissions || {},
     clientCreatedAt: truncateStr(r.createdAt, 64),
-    clientUpdatedAt: truncateStr(r.updatedAt, 64),
+    clientUpdatedAt: truncateStr(r.updatedAt, 64) || new Date().toISOString(),
     createdAt: createdAtField,
   };
 }
 
 // =========================================================================
-// INDIVIDUAL PUSH / DELETE HELPERS (called safely on user saves/deletes)
+// INDIVIDUAL PUSH / DELETE HELPERS (always mark dirty locally, clear on cloud success)
 // =========================================================================
 
 export async function pushBookingToCloud(booking: BookingEvent): Promise<void> {
+  markRecordDirty('bookings', booking.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/bookings`, booking.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('bookings', `workspaces/${uid}/bookings`, booking.id, (ownerId, cAt) =>
     serializeBooking(booking, ownerId, cAt)
   );
 }
 
 export async function deleteBookingFromCloud(bookingId: string): Promise<void> {
+  clearRecordDirty('bookings', bookingId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -569,15 +800,17 @@ export async function deleteBookingFromCloud(bookingId: string): Promise<void> {
 }
 
 export async function pushMarketingReportToCloud(report: MetaAdMonthlyReport): Promise<void> {
+  markRecordDirty('marketingReports', report.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/marketingReports`, report.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('marketingReports', `workspaces/${uid}/marketingReports`, report.id, (ownerId, cAt) =>
     serializeMarketingReport(report, ownerId, cAt)
   );
 }
 
 export async function deleteMarketingReportFromCloud(reportId: string): Promise<void> {
+  clearRecordDirty('marketingReports', reportId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -585,15 +818,17 @@ export async function deleteMarketingReportFromCloud(reportId: string): Promise<
 }
 
 export async function pushLeadToCloud(lead: BanquetLead): Promise<void> {
+  markRecordDirty('banquetLeads', lead.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/banquetLeads`, lead.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('banquetLeads', `workspaces/${uid}/banquetLeads`, lead.id, (ownerId, cAt) =>
     serializeBanquetLead(lead, ownerId, cAt)
   );
 }
 
 export async function deleteLeadFromCloud(leadId: string): Promise<void> {
+  clearRecordDirty('banquetLeads', leadId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -601,15 +836,17 @@ export async function deleteLeadFromCloud(leadId: string): Promise<void> {
 }
 
 export async function pushIngredientToCloud(ingredient: RawIngredient): Promise<void> {
+  markRecordDirty('ingredients', ingredient.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/ingredients`, ingredient.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('ingredients', `workspaces/${uid}/ingredients`, ingredient.id, (ownerId, cAt) =>
     serializeIngredient(ingredient, ownerId, cAt)
   );
 }
 
 export async function deleteIngredientFromCloud(ingredientId: string): Promise<void> {
+  clearRecordDirty('ingredients', ingredientId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -617,15 +854,17 @@ export async function deleteIngredientFromCloud(ingredientId: string): Promise<v
 }
 
 export async function pushRecipeToCloud(recipe: RecipeMenuItem): Promise<void> {
+  markRecordDirty('recipes', recipe.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/recipes`, recipe.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('recipes', `workspaces/${uid}/recipes`, recipe.id, (ownerId, cAt) =>
     serializeRecipe(recipe, ownerId, cAt)
   );
 }
 
 export async function deleteRecipeFromCloud(recipeId: string): Promise<void> {
+  clearRecordDirty('recipes', recipeId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -633,15 +872,17 @@ export async function deleteRecipeFromCloud(recipeId: string): Promise<void> {
 }
 
 export async function pushInvoiceToCloud(invoice: Invoice): Promise<void> {
+  markRecordDirty('invoices', invoice.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/invoices`, invoice.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('invoices', `workspaces/${uid}/invoices`, invoice.id, (ownerId, cAt) =>
     serializeInvoice(invoice, ownerId, cAt)
   );
 }
 
 export async function deleteInvoiceFromCloud(invoiceId: string): Promise<void> {
+  clearRecordDirty('invoices', invoiceId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -649,15 +890,17 @@ export async function deleteInvoiceFromCloud(invoiceId: string): Promise<void> {
 }
 
 export async function pushStaffUserToCloud(staffUser: UserProfile): Promise<void> {
+  markRecordDirty('staffUsers', staffUser.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/staffUsers`, staffUser.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('staffUsers', `workspaces/${uid}/staffUsers`, staffUser.id, (ownerId, cAt) =>
     serializeStaffUser(staffUser, ownerId, cAt)
   );
 }
 
 export async function deleteStaffUserFromCloud(staffId: string): Promise<void> {
+  clearRecordDirty('staffUsers', staffId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -665,15 +908,17 @@ export async function deleteStaffUserFromCloud(staffId: string): Promise<void> {
 }
 
 export async function pushRoleToCloud(roleDef: RoleDefinition): Promise<void> {
+  markRecordDirty('roles', roleDef.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp(`workspaces/${uid}/roles`, roleDef.id, (ownerId, cAt) =>
+  await upsertDocWithTimestamp('roles', `workspaces/${uid}/roles`, roleDef.id, (ownerId, cAt) =>
     serializeRoleDef(roleDef, ownerId, cAt)
   );
 }
 
 export async function deleteRoleFromCloud(roleId: string): Promise<void> {
+  clearRecordDirty('roles', roleId);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
@@ -683,8 +928,9 @@ export async function deleteRoleFromCloud(roleId: string): Promise<void> {
 export async function pushTombstoneToCloud(tombstone: DeletedTombstone): Promise<void> {
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
-  const uid = await ensureWorkspaceDocument();
-  if (!uid) return;
+  const ensured = await ensureWorkspaceDocument();
+  if (!ensured) return;
+  const uid = ensured.uid;
 
   const safeId = sanitizeDocId(tombstone.id);
   const path = `workspaces/${uid}/deletedRecords/${safeId}`;
@@ -715,7 +961,7 @@ export async function removeTombstoneFromCloud(tombstoneId: string): Promise<voi
 }
 
 // =========================================================================
-// BOUNDED FULL WORKSPACE SYNC (PULL CLOUD + PUSH LOCAL DIFF)
+// BOUNDED FULL WORKSPACE SYNC (PULL CLOUD + NEWEST/DIRTY WINS BIDIRECTIONAL MERGE)
 // =========================================================================
 
 async function listSubcollection<T>(
@@ -766,6 +1012,7 @@ export interface MergedWorkspaceResult {
   staffUsers: UserProfile[];
   roles: RoleDefinition[];
   tombstones: DeletedTombstone[];
+  monthlyRevenueGoal?: number;
   counts: Record<SyncCollectionName, number>;
 }
 
@@ -777,35 +1024,87 @@ function mergeTombstones(localList: DeletedTombstone[], cloudList: DeletedTombst
   return Array.from(map.values());
 }
 
+function extractRecordTimestampMs(item: unknown): number {
+  if (!item || typeof item !== 'object') return 0;
+  const rec = item as Record<string, unknown>;
+  const candidates = [
+    rec.updatedAt,
+    rec.clientUpdatedAt,
+    rec.insertedAt,
+    rec.lastFollowUpAt,
+    rec.arunCostedAt,
+    rec.chefApprovedAt,
+    rec.partyEndedAt,
+    rec.finalSettledAt,
+    rec.cancelledAt,
+    rec.createdAt,
+  ];
+  let best = 0;
+  for (const val of candidates) {
+    if (typeof val === 'string' && val.trim()) {
+      const parsed = Date.parse(val);
+      if (Number.isFinite(parsed) && parsed > best) {
+        best = parsed;
+      }
+    }
+  }
+  return best;
+}
+
 function mergeById<T extends { id: string }>(
+  collectionName: SyncCollectionName,
   localList: T[],
   cloudList: T[],
   tombstoneSet: Set<string>,
   keyFn?: (item: T) => string
 ): { merged: T[]; toPush: T[] } {
+  const dirtyIds = getDirtyIdSet(collectionName);
   const cloudMap = new Map<string, T>();
   const cloudSecondaryMap = new Map<string, T>();
+
   for (const c of cloudList) {
     if (tombstoneSet.has(c.id)) continue;
     cloudMap.set(c.id, c);
-    if (keyFn) cloudSecondaryMap.set(keyFn(c), c);
+    if (keyFn) {
+      const k = keyFn(c);
+      if (k) cloudSecondaryMap.set(k, c);
+    }
   }
 
   const mergedMap = new Map<string, T>();
   const toPush: T[] = [];
 
-  // Keep all non-tombstoned cloud items first
+  // Start with all non-tombstoned cloud items
   for (const c of cloudMap.values()) {
     mergedMap.set(c.id, c);
   }
 
-  // Merge local items: if missing from cloud, queue for push; if present locally and newer/unique, preserve
+  // Merge local items:
+  // 1) If absent from cloud -> preserve & push
+  // 2) If present in cloud, NEVER blindly overwrite newer/edited local changes:
+  //    Local wins if record is in pending dirty queue OR has a newer timestamp than cloud!
   for (const l of localList) {
     if (tombstoneSet.has(l.id)) continue;
-    const secondaryHit = keyFn ? cloudSecondaryMap.get(keyFn(l)) : undefined;
-    if (!cloudMap.has(l.id) && !secondaryHit) {
+    const byId = cloudMap.get(l.id);
+    const bySecondary = !byId && keyFn ? cloudSecondaryMap.get(keyFn(l)) : undefined;
+    const cloudMatch = byId || bySecondary;
+
+    if (!cloudMatch) {
       mergedMap.set(l.id, l);
       toPush.push(l);
+      continue;
+    }
+
+    const isDirty = dirtyIds.has(l.id) || dirtyIds.has(sanitizeDocId(l.id)) || dirtyIds.has(cloudMatch.id);
+    const localTs = extractRecordTimestampMs(l);
+    const cloudTs = extractRecordTimestampMs(cloudMatch);
+    const localIsNewer = localTs > cloudTs + 500;
+
+    if (isDirty || localIsNewer) {
+      const targetId = bySecondary ? bySecondary.id : l.id;
+      const winningRecord = targetId !== l.id ? ({ ...l, id: targetId } as T) : l;
+      mergedMap.set(targetId, winningRecord);
+      toPush.push(winningRecord);
     }
   }
 
@@ -818,8 +1117,9 @@ export async function syncWorkspaceWithCloud(
   const user = auth.currentUser;
   if (!user || !user.uid || !user.emailVerified) return null;
 
-  const uid = await ensureWorkspaceDocument(local.monthlyRevenueGoal);
-  if (!uid) return null;
+  const ensured = await ensureWorkspaceDocument(local.monthlyRevenueGoal);
+  if (!ensured) return null;
+  const uid = ensured.uid;
 
   // 1. Pull deleted tombstones first so deleted records are never resurrected
   const cloudTombstones = await listSubcollection<DeletedTombstone>(uid, 'deletedRecords', (raw) => ({
@@ -855,27 +1155,40 @@ export async function syncWorkspaceWithCloud(
   ] = await Promise.all([
     listSubcollection<BookingEvent>(uid, 'bookings', deserializeBooking),
     listSubcollection<MetaAdMonthlyReport>(uid, 'marketingReports', (raw) => {
-      const { ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = raw;
-      return rest as unknown as MetaAdMonthlyReport;
+      const { ownerId: _o, createdAt: _c, updatedAt, clientUpdatedAt, ...rest } = raw;
+      return {
+        ...(rest as unknown as MetaAdMonthlyReport),
+        updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
+      };
     }),
     listSubcollection<BanquetLead>(uid, 'banquetLeads', (raw) => {
-      const { ownerId: _o, updatedAt: _u, clientCreatedAt, createdAt, ...rest } = raw;
+      const { ownerId: _o, updatedAt, clientCreatedAt, clientUpdatedAt, createdAt, ...rest } = raw;
       return {
         ...(rest as unknown as BanquetLead),
         createdAt: typeof clientCreatedAt === 'string' && clientCreatedAt ? clientCreatedAt : timestampToIso(createdAt),
+        updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
       };
     }),
     listSubcollection<RawIngredient>(uid, 'ingredients', (raw) => {
-      const { ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = raw;
-      return rest as unknown as RawIngredient;
+      const { ownerId: _o, createdAt: _c, updatedAt, clientUpdatedAt, ...rest } = raw;
+      return {
+        ...(rest as unknown as RawIngredient),
+        updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
+      };
     }),
     listSubcollection<RecipeMenuItem>(uid, 'recipes', (raw) => {
-      const { ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = raw;
-      return rest as unknown as RecipeMenuItem;
+      const { ownerId: _o, createdAt: _c, updatedAt, clientUpdatedAt, ...rest } = raw;
+      return {
+        ...(rest as unknown as RecipeMenuItem),
+        updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
+      };
     }),
     listSubcollection<Invoice>(uid, 'invoices', (raw) => {
-      const { ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = raw;
-      return rest as unknown as Invoice;
+      const { ownerId: _o, createdAt: _c, updatedAt, clientUpdatedAt, ...rest } = raw;
+      return {
+        ...(rest as unknown as Invoice),
+        updatedAt: typeof clientUpdatedAt === 'string' && clientUpdatedAt ? clientUpdatedAt : timestampToIso(updatedAt, ''),
+      };
     }),
     listSubcollection<UserProfile>(uid, 'staffUsers', (raw) => {
       const { ownerId: _o, updatedAt: _u, clientCreatedAt, clientUpdatedAt, createdAt, ...rest } = raw;
@@ -895,22 +1208,23 @@ export async function syncWorkspaceWithCloud(
     }),
   ]);
 
-  // 3. Merge respecting deletion tombstones
-  const bookingsRes = mergeById(local.bookings, cloudBookings, tombFor('bookings'));
+  // 3. Bidirectional timestamp + dirty-aware merge respecting deletion tombstones
+  const bookingsRes = mergeById('bookings', local.bookings, cloudBookings, tombFor('bookings'));
   const reportsRes = mergeById(
+    'marketingReports',
     local.marketingReports,
     cloudReports,
     tombFor('marketingReports'),
     (r) => r.monthKey
   );
-  const leadsRes = mergeById(local.banquetLeads, cloudLeads, tombFor('banquetLeads'));
-  const ingredientsRes = mergeById(local.ingredients, cloudIngredients, tombFor('ingredients'));
-  const recipesRes = mergeById(local.recipes, cloudRecipes, tombFor('recipes'));
-  const invoicesRes = mergeById(local.invoices, cloudInvoices, tombFor('invoices'));
-  const usersRes = mergeById(local.staffUsers, cloudUsers, tombFor('staffUsers'));
-  const rolesRes = mergeById(local.roles, cloudRoles, tombFor('roles'));
+  const leadsRes = mergeById('banquetLeads', local.banquetLeads, cloudLeads, tombFor('banquetLeads'));
+  const ingredientsRes = mergeById('ingredients', local.ingredients, cloudIngredients, tombFor('ingredients'));
+  const recipesRes = mergeById('recipes', local.recipes, cloudRecipes, tombFor('recipes'));
+  const invoicesRes = mergeById('invoices', local.invoices, cloudInvoices, tombFor('invoices'));
+  const usersRes = mergeById('staffUsers', local.staffUsers, cloudUsers, tombFor('staffUsers'));
+  const rolesRes = mergeById('roles', local.roles, cloudRoles, tombFor('roles'));
 
-  // 4. Push local-only records to cloud vault
+  // 4. Push local-only and newer/dirty local records up to cloud vault
   await Promise.all([
     ...bookingsRes.toPush.map((b) => pushBookingToCloud(b)),
     ...reportsRes.toPush.map((r) => pushMarketingReportToCloud(r)),
@@ -958,6 +1272,7 @@ export async function syncWorkspaceWithCloud(
     staffUsers: usersRes.merged,
     roles: rolesRes.merged,
     tombstones: allTombstones,
+    monthlyRevenueGoal: ensured.cloudMonthlyRevenueGoal,
     counts: {
       ...DEFAULT_COUNTS,
       bookings: bookingsRes.merged.length,

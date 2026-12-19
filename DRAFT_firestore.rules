@@ -83,15 +83,15 @@ service cloud.firestore {
           'arunApproved', 'arunApprovedAt', 'arunCostedAt', 'arunCostedBy',
           'arunAccountsNotes', 'postingReportGenerated', 'postingReportNumber', 'glPostingDate',
           'finalPaymentConfirmed', 'finalSettledAt', 'fnbFinalConfirmed',
-          'fnbFinalConfirmedAt', 'fnbFinalConfirmedBy', 'isTentative',
-          'isHistoricalManualEntry', 'chefNotes', 'specialRequests', 'fnbRepresentative',
+          'fnbFinalConfirmedAt', 'fnbFinalConfirmedBy',          'isTentative', 'isAdvanceVoucherIssued', 'isHistoricalManualEntry', 'chefNotes', 'specialRequests', 'fnbRepresentative',
           'cancellationReason', 'cancelledAt', 'cancelledBy', 'eventTimeSpan',
           'foodPickupTime', 'soundSystem', 'projector', 'projectorNotes', 'decorations',
           'tableClothColor', 'venueFloor', 'seatingStyle', 'stagePosition', 'buffetPosition',
           'adultsCount', 'kidsCount', 'advancePaymentMode', 'paymentTermsNotice',
           'fpPrePartyTotalBill', 'fpPrePartyAdvancePaid', 'fpPrePartyAdvanceMode',
-          'payments', 'chefPartyEntries', 'prospectusMenu', 'cancellationPolicy',
-          'tentativeHold', 'lockDetails', 'createdAt', 'updatedAt'
+          'payments', 'chefPartyEntries', 'chefUsageLogs', 'checklist', 'prospectusMenu',
+          'cancellationPolicy', 'tentativeHold', 'guestCountRevision', 'lockDetails',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -122,7 +122,9 @@ service cloud.firestore {
         (!('customRecipeItemIds' in data) || (data.customRecipeItemIds is list && data.customRecipeItemIds.size() <= 150)) &&
         (!('payments' in data) || (data.payments is list && data.payments.size() <= 100)) &&
         (!('chefPartyEntries' in data) || (data.chefPartyEntries is list && data.chefPartyEntries.size() <= 150)) &&
-        data.status in ['inquiry', 'confirmed', 'completed', 'cancelled'] &&
+        (!('chefUsageLogs' in data) || (data.chefUsageLogs is list && data.chefUsageLogs.size() <= 150)) &&
+        (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 100)) &&
+        data.status in ['confirmed', 'in_preparation', 'active', 'completed', 'cancelled'] &&
         data.hasFoodFromHotel is bool &&
         (!('chefUsageLogged' in data) || data.chefUsageLogged is bool) &&
         (!('partyEnded' in data) || data.partyEnded is bool) &&
@@ -130,6 +132,8 @@ service cloud.firestore {
         (!('chefNotes' in data) || (data.chefNotes is string && data.chefNotes.size() <= 2000)) &&
         (!('specialRequests' in data) || (data.specialRequests is string && data.specialRequests.size() <= 2000)) &&
         (!('paymentTermsNotice' in data) || (data.paymentTermsNotice is string && data.paymentTermsNotice.size() <= 300)) &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -140,8 +144,8 @@ service cloud.firestore {
           'id', 'ownerId', 'monthKey', 'monthLabel', 'adSpendAED', 'impressions', 'clicks',
           'leadsGenerated', 'cprAED', 'ctrPercent', 'conversionRatePercent', 'roasMultiplier',
           'historicalBanquetRevenue', 'historicalDirectCosts', 'historicalPartiesCount',
-          'historicalGuestsCount', 'topPerformingCampaign', 'notes', 'platformBreakdown',
-          'insertedAt', 'insertedBy', 'createdAt', 'updatedAt'
+          'historicalGuestsCount', 'hallBreakdown', 'campaigns', 'topPerformingCampaign', 'notes',
+          'platformBreakdown', 'insertedAt', 'insertedBy', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -156,10 +160,13 @@ service cloud.firestore {
         (!('historicalDirectCosts' in data) || (data.historicalDirectCosts is number && data.historicalDirectCosts >= 0)) &&
         (!('historicalPartiesCount' in data) || (data.historicalPartiesCount is number && data.historicalPartiesCount >= 0)) &&
         (!('historicalGuestsCount' in data) || (data.historicalGuestsCount is number && data.historicalGuestsCount >= 0)) &&
+        (!('hallBreakdown' in data) || (data.hallBreakdown is list && data.hallBreakdown.size() <= 20)) &&
+        (!('campaigns' in data) || (data.campaigns is list && data.campaigns.size() <= 60)) &&
         (!('topPerformingCampaign' in data) || (data.topPerformingCampaign is string && data.topPerformingCampaign.size() <= 240)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
         (!('insertedAt' in data) || (data.insertedAt is string && data.insertedAt.size() <= 64)) &&
         (!('insertedBy' in data) || (data.insertedBy is string && data.insertedBy.size() <= 120)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -167,10 +174,10 @@ service cloud.firestore {
     function isValidBanquetLead(data) {
       return data.keys().hasAll(['id', 'ownerId', 'clientName', 'stage', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'clientName', 'phone', 'email', 'source', 'campaignName',
-          'eventType', 'targetEventDate', 'estimatedGuests', 'estimatedBudgetAED',
+          'id', 'ownerId', 'clientName', 'phone', 'cleanPhone', 'email', 'source',
+          'adCampaignName', 'eventType', 'targetEventDate', 'estimatedGuests', 'budgetAED',
           'hallPreference', 'buffetPreference', 'stage', 'followUpStatus', 'notes',
-          'assignedTo', 'convertedBookingId', 'lastFollowUpAt', 'createdAt', 'updatedAt'
+          'convertedBookingId', 'lastFollowUpAt', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -178,8 +185,12 @@ service cloud.firestore {
         data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160 &&
         data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 60 &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 60)) &&
+        (!('cleanPhone' in data) || (data.cleanPhone is string && data.cleanPhone.size() <= 60)) &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('adCampaignName' in data) || (data.adCampaignName is string && data.adCampaignName.size() <= 200)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -187,9 +198,11 @@ service cloud.firestore {
     function isValidIngredient(data) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'unit', 'costPerUnit', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'name', 'category', 'unit', 'costPerUnit',
-          'wastageFactorPercent', 'currentStock', 'minStockAlert',
-          'supplierName', 'lastPurchaseDate', 'createdAt', 'updatedAt'
+          'id', 'ownerId', 'name', 'category', 'unit', 'costPerUnit', 'stockQuantity',
+          'reorderLevel', 'supplier', 'wastageFactorPercent', 'packagingUnit', 'subUnitName',
+          'subUnitsPerPackage', 'stockSubUnits', 'packageCostAED', 'subUnitCostAED',
+          'reorderSubUnits', 'storageLocation', 'lastPurchaseDate', 'batchNumber',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -197,44 +210,55 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
         data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40 &&
         data.costPerUnit is number && data.costPerUnit >= 0 &&
-        (!('supplierName' in data) || (data.supplierName is string && data.supplierName.size() <= 160)) &&
+        (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 160)) &&
+        (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 120)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidRecipe(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'name', 'yieldPortions', 'ingredients', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'portionYield', 'ingredients', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'name', 'category', 'yieldPortions', 'ingredients',
-          'prepLaborCostPerPortion', 'utilityOverheadPerPortion',
-          'suggestedSellingPrice', 'targetFoodCostPercent', 'notes', 'createdAt', 'updatedAt'
+          'id', 'ownerId', 'name', 'category', 'portionYield', 'ingredients',
+          'prepLaborCostPerPortion', 'utilityOverheadPerPortion', 'totalCostPerPortion',
+          'suggestedSellingPrice', 'targetFoodCostPercent', 'description', 'dietary',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
-        data.yieldPortions is number && data.yieldPortions >= 0 &&
+        data.portionYield is number && data.portionYield >= 0 &&
         data.ingredients is list && data.ingredients.size() <= 100 &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('dietary' in data) || (data.dietary is list && data.dietary.size() <= 20)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidInvoice(data) {
-      return data.keys().hasAll(['id', 'ownerId', 'invoiceNumber', 'clientName', 'totalAmount', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasAll(['id', 'ownerId', 'invoiceNumber', 'clientName', 'grandTotal', 'status', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'invoiceNumber', 'bookingId', 'clientName', 'issueDate', 'dueDate',
-          'subtotal', 'taxAmount', 'totalAmount', 'amountPaid', 'balanceDue',
-          'paymentStatus', 'paymentMethod', 'notes', 'createdAt', 'updatedAt'
+          'id', 'ownerId', 'invoiceNumber', 'bookingId', 'issueDate', 'dueDate', 'status',
+          'branch', 'clientName', 'clientPhone', 'clientEmail', 'clientAddress',
+          'hallName', 'eventDate', 'guestCount', 'buffetTier', 'hallRental',
+          'foodAndBeverageTotal', 'decorAndAVTotal', 'staffAndServiceTotal',
+          'subtotal', 'discount', 'serviceCharge', 'municipalityFee', 'taxAmount',
+          'grandTotal', 'depositPaid', 'balanceDue', 'internalTotalCost',
+          'internalGrossProfit', 'internalProfitMarginPercent', 'internalFoodCostPercent',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
         data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 80 &&
         data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 160 &&
-        data.totalAmount is number && data.totalAmount >= 0 &&
-        data.paymentStatus in ['unpaid', 'partial', 'paid', 'overdue'] &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.grandTotal is number && data.grandTotal >= 0 &&
+        data.status in ['Draft', 'Issued', 'Paid', 'Partially Paid', 'Overdue'] &&
+        (!('clientAddress' in data) || (data.clientAddress is string && data.clientAddress.size() <= 300)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -242,9 +266,9 @@ service cloud.firestore {
     function isValidStaffUser(data) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'username', 'role', 'permissions', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'name', 'username', 'passwordHash', 'passwordSalt',
-          'role', 'customRoleId', 'customRoleName', 'title', 'isActive',
-          'permissions', 'createdAt', 'updatedAt'
+          'id', 'ownerId', 'name', 'username', 'passwordHash', 'hasPassword',
+          'role', 'customRoleId', 'customRoleName', 'title', 'email', 'avatar',
+          'isActive', 'permissions', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -252,9 +276,11 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
         (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 300)) &&
-        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 160)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         data.role is string && data.role.size() >= 1 && data.role.size() <= 60 &&
         data.permissions is map &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -262,8 +288,8 @@ service cloud.firestore {
     function isValidRoleDef(data) {
       return data.keys().hasAll(['id', 'ownerId', 'name', 'baseRole', 'permissions', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'ownerId', 'name', 'baseRole', 'description', 'isSystem',
-          'permissions', 'createdAt', 'updatedAt'
+          'id', 'ownerId', 'name', 'baseRole', 'description', 'isSystem', 'createdBy',
+          'permissions', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -272,6 +298,8 @@ service cloud.firestore {
         data.baseRole is string && data.baseRole.size() >= 1 && data.baseRole.size() <= 60 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
         data.permissions is map &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -294,7 +322,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && (
         request.auth.uid == workspaceId || isAdmin()
       );
-      allow list: if isSignedIn() && isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isVerifiedUser() && existing().ownerId == request.auth.uid;
       allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) &&
         request.auth.uid == workspaceId &&
         isValidWorkspace(incoming()) &&
@@ -311,15 +339,15 @@ service cloud.firestore {
 
       // Bookings Subcollection (Live + Manual Historical Banquet Sales)
       match /bookings/{bookingId} {
-        allow get: if isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(bookingId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) &&
           isValidBooking(incoming()) &&
           incoming().id == bookingId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(bookingId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) &&
           isValidBooking(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -347,29 +375,30 @@ service cloud.firestore {
             'arunAccountsNotes', 'postingReportGenerated', 'postingReportNumber', 'glPostingDate',
             'finalPaymentConfirmed', 'finalSettledAt', 'fnbFinalConfirmed',
             'fnbFinalConfirmedAt', 'fnbFinalConfirmedBy', 'isTentative',
-            'isHistoricalManualEntry', 'chefNotes', 'specialRequests', 'fnbRepresentative',
-            'cancellationReason', 'cancelledAt', 'cancelledBy', 'eventTimeSpan',
+            'isAdvanceVoucherIssued', 'isHistoricalManualEntry', 'chefNotes', 'specialRequests',
+            'fnbRepresentative', 'cancellationReason', 'cancelledAt', 'cancelledBy', 'eventTimeSpan',
             'foodPickupTime', 'soundSystem', 'projector', 'projectorNotes', 'decorations',
             'tableClothColor', 'venueFloor', 'seatingStyle', 'stagePosition', 'buffetPosition',
             'adultsCount', 'kidsCount', 'advancePaymentMode', 'paymentTermsNotice',
             'fpPrePartyTotalBill', 'fpPrePartyAdvancePaid', 'fpPrePartyAdvanceMode',
-            'payments', 'chefPartyEntries', 'prospectusMenu', 'cancellationPolicy',
-            'tentativeHold', 'lockDetails', 'updatedAt'
+            'payments', 'chefPartyEntries', 'chefUsageLogs', 'checklist', 'prospectusMenu',
+            'cancellationPolicy', 'tentativeHold', 'guestCountRevision', 'lockDetails',
+            'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Marketing Reports & Historical Monthly Ledger
       match /marketingReports/{reportId} {
-        allow get: if isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(reportId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) &&
           isValidMarketingReport(incoming()) &&
           incoming().id == reportId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(reportId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) &&
           isValidMarketingReport(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -380,23 +409,23 @@ service cloud.firestore {
             'monthKey', 'monthLabel', 'adSpendAED', 'impressions', 'clicks',
             'leadsGenerated', 'cprAED', 'ctrPercent', 'conversionRatePercent', 'roasMultiplier',
             'historicalBanquetRevenue', 'historicalDirectCosts', 'historicalPartiesCount',
-            'historicalGuestsCount', 'topPerformingCampaign', 'notes', 'platformBreakdown',
-            'insertedAt', 'insertedBy', 'updatedAt'
+            'historicalGuestsCount', 'hallBreakdown', 'campaigns', 'topPerformingCampaign',
+            'notes', 'platformBreakdown', 'insertedAt', 'insertedBy', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Banquet Leads
       match /banquetLeads/{leadId} {
-        allow get: if isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(leadId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) &&
           isValidBanquetLead(incoming()) &&
           incoming().id == leadId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(leadId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) &&
           isValidBanquetLead(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -404,25 +433,25 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'clientName', 'phone', 'email', 'source', 'campaignName', 'eventType',
-            'targetEventDate', 'estimatedGuests', 'estimatedBudgetAED', 'hallPreference',
-            'buffetPreference', 'stage', 'followUpStatus', 'notes', 'assignedTo',
-            'convertedBookingId', 'lastFollowUpAt', 'updatedAt'
+            'clientName', 'phone', 'cleanPhone', 'email', 'source', 'adCampaignName',
+            'eventType', 'targetEventDate', 'estimatedGuests', 'budgetAED', 'hallPreference',
+            'buffetPreference', 'stage', 'followUpStatus', 'notes', 'convertedBookingId',
+            'lastFollowUpAt', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Raw Ingredients
       match /ingredients/{ingredientId} {
-        allow get: if isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(ingredientId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) &&
           isValidIngredient(incoming()) &&
           incoming().id == ingredientId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(ingredientId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) &&
           isValidIngredient(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -430,23 +459,26 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'category', 'unit', 'costPerUnit', 'wastageFactorPercent',
-            'currentStock', 'minStockAlert', 'supplierName', 'lastPurchaseDate', 'updatedAt'
+            'name', 'category', 'unit', 'costPerUnit', 'stockQuantity', 'reorderLevel',
+            'supplier', 'wastageFactorPercent', 'packagingUnit', 'subUnitName',
+            'subUnitsPerPackage', 'stockSubUnits', 'packageCostAED', 'subUnitCostAED',
+            'reorderSubUnits', 'storageLocation', 'lastPurchaseDate', 'batchNumber',
+            'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Recipes
       match /recipes/{recipeId} {
-        allow get: if isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(recipeId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) &&
           isValidRecipe(incoming()) &&
           incoming().id == recipeId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(recipeId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) &&
           isValidRecipe(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -454,24 +486,25 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'category', 'yieldPortions', 'ingredients',
-            'prepLaborCostPerPortion', 'utilityOverheadPerPortion',
-            'suggestedSellingPrice', 'targetFoodCostPercent', 'notes', 'updatedAt'
+            'name', 'category', 'portionYield', 'ingredients',
+            'prepLaborCostPerPortion', 'utilityOverheadPerPortion', 'totalCostPerPortion',
+            'suggestedSellingPrice', 'targetFoodCostPercent', 'description', 'dietary',
+            'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Invoices
       match /invoices/{invoiceId} {
-        allow get: if isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(invoiceId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) &&
           isValidInvoice(incoming()) &&
           incoming().id == invoiceId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(invoiceId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) &&
           isValidInvoice(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -479,24 +512,28 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'invoiceNumber', 'bookingId', 'clientName', 'issueDate', 'dueDate',
-            'subtotal', 'taxAmount', 'totalAmount', 'amountPaid', 'balanceDue',
-            'paymentStatus', 'paymentMethod', 'notes', 'updatedAt'
+            'invoiceNumber', 'bookingId', 'issueDate', 'dueDate', 'status', 'branch',
+            'clientName', 'clientPhone', 'clientEmail', 'clientAddress', 'hallName',
+            'eventDate', 'guestCount', 'buffetTier', 'hallRental', 'foodAndBeverageTotal',
+            'decorAndAVTotal', 'staffAndServiceTotal', 'subtotal', 'discount',
+            'serviceCharge', 'municipalityFee', 'taxAmount', 'grandTotal', 'depositPaid',
+            'balanceDue', 'internalTotalCost', 'internalGrossProfit',
+            'internalProfitMarginPercent', 'internalFoodCostPercent', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Staff Users (PII & password hashes - strictly workspace owner only)
       match /staffUsers/{staffId} {
-        allow get: if isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(staffId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) &&
           isValidStaffUser(incoming()) &&
           incoming().id == staffId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(staffId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) &&
           isValidStaffUser(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -504,23 +541,24 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'username', 'passwordHash', 'passwordSalt', 'role',
-            'customRoleId', 'customRoleName', 'title', 'isActive', 'permissions', 'updatedAt'
+            'name', 'username', 'passwordHash', 'hasPassword', 'role', 'customRoleId',
+            'customRoleName', 'title', 'email', 'avatar', 'isActive', 'permissions',
+            'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Role Definitions
       match /roles/{roleId} {
-        allow get: if isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(roleId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) &&
           isValidRoleDef(incoming()) &&
           incoming().id == roleId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
-        allow update: if isValidId(workspaceId) && isValidId(roleId) &&
+        allow update: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) &&
           isValidRoleDef(incoming()) &&
           incoming().id == existing().id &&
           incoming().ownerId == existing().ownerId &&
@@ -528,23 +566,24 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'baseRole', 'description', 'isSystem', 'permissions', 'updatedAt'
+            'name', 'baseRole', 'description', 'isSystem', 'createdBy',
+            'permissions', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
 
       // Deleted Record Tombstones
       match /deletedRecords/{recordId} {
-        allow get: if isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
-        allow create: if isValidId(workspaceId) && isValidId(recordId) &&
+        allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) &&
           isValidDeletedRecord(incoming()) &&
           incoming().id == recordId &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           isWorkspaceOwner(workspaceId);
         allow update: if false;
-        allow delete: if isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
     }
   }

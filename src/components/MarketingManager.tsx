@@ -57,6 +57,7 @@ import { YearOverYearComparisonChart } from './YearOverYearComparisonChart';
 interface MarketingManagerProps {
   marketingReports: MetaAdMonthlyReport[];
   bookings: BookingEvent[];
+  banquetLeads?: BanquetLead[];
   currentUser: UserProfile;
   onSaveReport: (report: MetaAdMonthlyReport) => void;
   onSaveReportsBatch?: (reports: MetaAdMonthlyReport[], metaSummary: string) => void;
@@ -68,6 +69,7 @@ interface MarketingManagerProps {
 export const MarketingManager: React.FC<MarketingManagerProps> = ({
   marketingReports,
   bookings,
+  banquetLeads,
   currentUser,
   onSaveReport,
   onSaveReportsBatch,
@@ -116,7 +118,12 @@ export const MarketingManager: React.FC<MarketingManagerProps> = ({
   const [roasViewMode, setRoasViewMode] = useState<'ledger_reports' | 'visual_analytics'>('ledger_reports');
 
   // Leads & Pipeline State
-  const [leads, setLeads] = useState<BanquetLead[]>(() => AppStorage.getBanquetLeads());
+  const [leads, setLeads] = useState<BanquetLead[]>(() => banquetLeads || AppStorage.getBanquetLeads());
+  useEffect(() => {
+    if (banquetLeads) {
+      setLeads(banquetLeads);
+    }
+  }, [banquetLeads]);
   const [leadSearchQuery, setLeadSearchQuery] = useState('');
   const [leadSourceFilter, setLeadSourceFilter] = useState<string>('all');
   const [newLeadModalOpen, setNewLeadModalOpen] = useState(false);

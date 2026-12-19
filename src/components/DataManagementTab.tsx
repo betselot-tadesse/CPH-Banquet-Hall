@@ -23,6 +23,7 @@ import {
   LogOut,
   LogIn,
   Building2,
+  GitMerge,
 } from 'lucide-react';
 import {
   BanquetHall,
@@ -38,7 +39,7 @@ import {
 } from '../types';
 import { AppStorage } from '../services/storage';
 import { CloudSyncStatus, DeletedTombstone, SyncCollectionName } from '../services/firestoreSync';
-import { signInWithGoogleVault, signOutGoogleVault } from '../firebase';
+import { formatFirebaseAuthError, signInWithGoogleVault, signOutGoogleVault } from '../firebase';
 import {
   calculateEventFinancials,
   formatCurrency,
@@ -112,6 +113,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mergeFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // =========================================================================
   // FORM A: INDIVIDUAL PRE-SOFTWARE BANQUET SALE
@@ -165,9 +167,9 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
     setAuthBusy(true);
     try {
       await signInWithGoogleVault();
-      notify('success', 'Connected to Google Cloud Vault. Your registered data now persists across all updates and devices.');
+      notify('success', 'Connected to Google Cloud Vault. Your registered data now persists across all updates and domains.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to connect Google Cloud Vault.';
+      const msg = formatFirebaseAuthError(err);
       notify('error', msg);
     } finally {
       setAuthBusy(false);
@@ -501,6 +503,26 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
     }
   };
 
+  const handleMergeSnapshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = AppStorage.mergeFromEncryptedJson(text);
+      if (res.success) {
+        onRefreshState();
+        await onManualCloudSync();
+        notify('success', res.message);
+      } else {
+        notify('error', res.message);
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to merge snapshot file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const filteredBookings = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return [...bookings]
@@ -634,8 +656,16 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
             </div>
 
             {cloudStatus.lastSyncedAt && (
-              <div className="text-[10px] text-emerald-100/75 text-right tabular-nums">
-                Last cloud sync: {new Date(cloudStatus.lastSyncedAt).toLocaleString()}
+              <div className="flex items-center justify-between text-[10px] text-emerald-100/80 tabular-nums">
+                <span>
+                  {cloudStatus.pendingCount > 0 ? `${cloudStatus.pendingCount} pending sync` : 'Up to date'}
+                </span>
+                <span>Last sync: {new Date(cloudStatus.lastSyncedAt).toLocaleString()}</span>
+              </div>
+            )}
+            {!cloudStatus.connected && cloudStatus.pendingCount > 0 && (
+              <div className="text-[10px] text-amber-200 font-bold">
+                {cloudStatus.pendingCount} local change(s) queued — connect Cloud Vault or export snapshot to transfer domains.
               </div>
             )}
           </div>
@@ -1781,24 +1811,33 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
          =================================================================== */}
       {activeSection === 'tombstones' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Backup Export / Restore */}
+          {/* Backup Export / Merge / Restore */}
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E2ECE7] shadow-sm space-y-4">
             <div>
               <h3 className="text-sm font-extrabold text-[#192A24]">
-                Portable Full Workspace Backup &amp; Restore
+                Portable Full Workspace Backup, Merge &amp; Restore
               </h3>
               <p className="text-xs text-[#5A6F66] mt-0.5">
-                Download an encrypted snapshot containing all bookings, historical banquet sales, Meta reports, leads, invoices, recipes, and user roles.
+                Transfer records between AI Studio Preview and deployed domains (like Vercel) without losing existing entries. Use <strong>Merge Snapshot</strong> to safely combine newer records from both sites.
               </p>
             </div>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={handleExportSnapshot}
                 className="px-4 py-2.5 rounded-2xl bg-[#236B50] hover:bg-[#1B553F] text-white text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-xs"
               >
                 <Download className="w-4 h-4" />
-                <span>Download Full Encrypted Backup</span>
+                <span>Download Full Backup</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => mergeFileInputRef.current?.click()}
+                className="px-4 py-2.5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+              >
+                <GitMerge className="w-4 h-4" />
+                <span>Merge Backup File (Keep Both)</span>
               </button>
 
               <button
@@ -1807,8 +1846,15 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
                 className="px-4 py-2.5 rounded-2xl bg-[#EBF3EF] hover:bg-[#DEEBE5] text-[#236B50] border border-[#C5E5D5] text-xs font-extrabold flex items-center gap-2 cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
-                <span>Restore from Backup File</span>
+                <span>Restore (Replace All)</span>
               </button>
+              <input
+                ref={mergeFileInputRef}
+                type="file"
+                accept=".json,.enc.json"
+                onChange={handleMergeSnapshot}
+                className="hidden"
+              />
               <input
                 ref={fileInputRef}
                 type="file"

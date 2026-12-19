@@ -91,7 +91,7 @@ service cloud.firestore {
           'fpPrePartyTotalBill', 'fpPrePartyAdvancePaid', 'fpPrePartyAdvanceMode',
           'payments', 'chefPartyEntries', 'chefUsageLogs', 'checklist', 'prospectusMenu',
           'cancellationPolicy', 'tentativeHold', 'guestCountRevision', 'lockDetails',
-          'clientCreatedAt', 'createdAt', 'updatedAt'
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -132,6 +132,8 @@ service cloud.firestore {
         (!('chefNotes' in data) || (data.chefNotes is string && data.chefNotes.size() <= 2000)) &&
         (!('specialRequests' in data) || (data.specialRequests is string && data.specialRequests.size() <= 2000)) &&
         (!('paymentTermsNotice' in data) || (data.paymentTermsNotice is string && data.paymentTermsNotice.size() <= 300)) &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -143,7 +145,7 @@ service cloud.firestore {
           'leadsGenerated', 'cprAED', 'ctrPercent', 'conversionRatePercent', 'roasMultiplier',
           'historicalBanquetRevenue', 'historicalDirectCosts', 'historicalPartiesCount',
           'historicalGuestsCount', 'hallBreakdown', 'campaigns', 'topPerformingCampaign', 'notes',
-          'platformBreakdown', 'insertedAt', 'insertedBy', 'createdAt', 'updatedAt'
+          'platformBreakdown', 'insertedAt', 'insertedBy', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -164,6 +166,7 @@ service cloud.firestore {
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
         (!('insertedAt' in data) || (data.insertedAt is string && data.insertedAt.size() <= 64)) &&
         (!('insertedBy' in data) || (data.insertedBy is string && data.insertedBy.size() <= 120)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -174,7 +177,7 @@ service cloud.firestore {
           'id', 'ownerId', 'clientName', 'phone', 'cleanPhone', 'email', 'source',
           'adCampaignName', 'eventType', 'targetEventDate', 'estimatedGuests', 'budgetAED',
           'hallPreference', 'buffetPreference', 'stage', 'followUpStatus', 'notes',
-          'convertedBookingId', 'lastFollowUpAt', 'clientCreatedAt', 'createdAt', 'updatedAt'
+          'convertedBookingId', 'lastFollowUpAt', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -186,6 +189,8 @@ service cloud.firestore {
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('adCampaignName' in data) || (data.adCampaignName is string && data.adCampaignName.size() <= 200)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -197,7 +202,7 @@ service cloud.firestore {
           'reorderLevel', 'supplier', 'wastageFactorPercent', 'packagingUnit', 'subUnitName',
           'subUnitsPerPackage', 'stockSubUnits', 'packageCostAED', 'subUnitCostAED',
           'reorderSubUnits', 'storageLocation', 'lastPurchaseDate', 'batchNumber',
-          'createdAt', 'updatedAt'
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -207,6 +212,7 @@ service cloud.firestore {
         data.costPerUnit is number && data.costPerUnit >= 0 &&
         (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 160)) &&
         (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 120)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -217,7 +223,7 @@ service cloud.firestore {
           'id', 'ownerId', 'name', 'category', 'portionYield', 'ingredients',
           'prepLaborCostPerPortion', 'utilityOverheadPerPortion', 'totalCostPerPortion',
           'suggestedSellingPrice', 'targetFoodCostPercent', 'description', 'dietary',
-          'createdAt', 'updatedAt'
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -227,6 +233,7 @@ service cloud.firestore {
         data.ingredients is list && data.ingredients.size() <= 100 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
         (!('dietary' in data) || (data.dietary is list && data.dietary.size() <= 20)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -241,7 +248,7 @@ service cloud.firestore {
           'subtotal', 'discount', 'serviceCharge', 'municipalityFee', 'taxAmount',
           'grandTotal', 'depositPaid', 'balanceDue', 'internalTotalCost',
           'internalGrossProfit', 'internalProfitMarginPercent', 'internalFoodCostPercent',
-          'createdAt', 'updatedAt'
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -251,6 +258,7 @@ service cloud.firestore {
         data.grandTotal is number && data.grandTotal >= 0 &&
         data.status in ['Draft', 'Issued', 'Paid', 'Partially Paid', 'Overdue'] &&
         (!('clientAddress' in data) || (data.clientAddress is string && data.clientAddress.size() <= 300)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -271,6 +279,8 @@ service cloud.firestore {
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         data.role is string && data.role.size() >= 1 && data.role.size() <= 60 &&
         data.permissions is map &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -288,6 +298,8 @@ service cloud.firestore {
         data.baseRole is string && data.baseRole.size() >= 1 && data.baseRole.size() <= 60 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
         data.permissions is map &&
+        (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 64)) &&
+        (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -370,7 +382,8 @@ service cloud.firestore {
             'adultsCount', 'kidsCount', 'advancePaymentMode', 'paymentTermsNotice',
             'fpPrePartyTotalBill', 'fpPrePartyAdvancePaid', 'fpPrePartyAdvanceMode',
             'payments', 'chefPartyEntries', 'chefUsageLogs', 'checklist', 'prospectusMenu',
-            'cancellationPolicy', 'tentativeHold', 'guestCountRevision', 'lockDetails', 'updatedAt'
+            'cancellationPolicy', 'tentativeHold', 'guestCountRevision', 'lockDetails',
+            'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -397,7 +410,7 @@ service cloud.firestore {
             'leadsGenerated', 'cprAED', 'ctrPercent', 'conversionRatePercent', 'roasMultiplier',
             'historicalBanquetRevenue', 'historicalDirectCosts', 'historicalPartiesCount',
             'historicalGuestsCount', 'hallBreakdown', 'campaigns', 'topPerformingCampaign',
-            'notes', 'platformBreakdown', 'insertedAt', 'insertedBy', 'updatedAt'
+            'notes', 'platformBreakdown', 'insertedAt', 'insertedBy', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -423,7 +436,7 @@ service cloud.firestore {
             'clientName', 'phone', 'cleanPhone', 'email', 'source', 'adCampaignName',
             'eventType', 'targetEventDate', 'estimatedGuests', 'budgetAED', 'hallPreference',
             'buffetPreference', 'stage', 'followUpStatus', 'notes', 'convertedBookingId',
-            'lastFollowUpAt', 'updatedAt'
+            'lastFollowUpAt', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -449,7 +462,8 @@ service cloud.firestore {
             'name', 'category', 'unit', 'costPerUnit', 'stockQuantity', 'reorderLevel',
             'supplier', 'wastageFactorPercent', 'packagingUnit', 'subUnitName',
             'subUnitsPerPackage', 'stockSubUnits', 'packageCostAED', 'subUnitCostAED',
-            'reorderSubUnits', 'storageLocation', 'lastPurchaseDate', 'batchNumber', 'updatedAt'
+            'reorderSubUnits', 'storageLocation', 'lastPurchaseDate', 'batchNumber',
+            'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -474,7 +488,8 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'category', 'portionYield', 'ingredients',
             'prepLaborCostPerPortion', 'utilityOverheadPerPortion', 'totalCostPerPortion',
-            'suggestedSellingPrice', 'targetFoodCostPercent', 'description', 'dietary', 'updatedAt'
+            'suggestedSellingPrice', 'targetFoodCostPercent', 'description', 'dietary',
+            'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -503,7 +518,7 @@ service cloud.firestore {
             'decorAndAVTotal', 'staffAndServiceTotal', 'subtotal', 'discount',
             'serviceCharge', 'municipalityFee', 'taxAmount', 'grandTotal', 'depositPaid',
             'balanceDue', 'internalTotalCost', 'internalGrossProfit',
-            'internalProfitMarginPercent', 'internalFoodCostPercent', 'updatedAt'
+            'internalProfitMarginPercent', 'internalFoodCostPercent', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -528,7 +543,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'username', 'passwordHash', 'hasPassword', 'role', 'customRoleId',
             'customRoleName', 'title', 'email', 'avatar', 'isActive', 'permissions',
-            'clientUpdatedAt', 'updatedAt'
+            'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
@@ -552,7 +567,7 @@ service cloud.firestore {
           isWorkspaceOwner(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'baseRole', 'description', 'isSystem', 'createdBy',
-            'permissions', 'clientUpdatedAt', 'updatedAt'
+            'permissions', 'clientCreatedAt', 'clientUpdatedAt', 'updatedAt'
           ]);
         allow delete: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
       }
