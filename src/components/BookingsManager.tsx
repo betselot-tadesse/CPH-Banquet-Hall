@@ -680,7 +680,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   const marginPercent = subtotalRev > 0 ? (grossProfit / subtotalRev) * 100 : 0;
 
   // Rule validations
-  const isMinGuestsValid = formGuestCount >= 30;
+  const isMinGuestsValid = formGuestCount >= (selectedHall?.capacityMin || 20);
   const isMaxHallCapacityValid = !selectedHall || formGuestCount <= selectedHall.capacityMax;
   const parsedAdultsPreview = formAdultsCount.trim() !== '' ? parseInt(formAdultsCount, 10) : 0;
   const parsedKidsPreview = formKidsCount.trim() !== '' ? parseInt(formKidsCount, 10) : 0;
@@ -743,7 +743,11 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
       errors.push('Total Guest Count must be at least 1.');
     } else if (activeHall && formGuestCount > activeHall.capacityMax) {
       errors.push(
-        `Capacity Exceeded: "${activeHall.name}" accommodates up to ${activeHall.capacityMax} guests (entered ${formGuestCount}). Please switch to "First Floor Big Hall" or reduce guest count.`
+        `Capacity Exceeded: "${activeHall.name}" accommodates up to ${activeHall.capacityMax} guests (entered ${formGuestCount}). ${
+          activeHall.id === 'hall_suite_room'
+            ? 'Please switch to "First Floor Big Hall" (up to 150 guests) or reduce guest count.'
+            : 'Please reduce guest count to 150 or fewer.'
+        }`
       );
     }
     if (!isGuestSplitValid) {
@@ -4095,13 +4099,13 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-[#192A24] mb-1">
-                      Total Guest Count * <span className="text-[#236B50] font-bold">(Min 30 • Max {selectedHall?.capacityMax || 350})</span>
+                      Total Guest Count * <span className="text-[#236B50] font-bold">(Min {selectedHall?.capacityMin || 20} • Max {selectedHall?.capacityMax || 150})</span>
                     </label>
                     <input
                       type="number"
                       required
                       min={1}
-                      max={selectedHall?.capacityMax || 350}
+                      max={selectedHall?.capacityMax || 150}
                       value={formGuestCount}
                       onChange={(e) => setFormGuestCount(parseInt(e.target.value, 10) || 0)}
                       className={`w-full bg-white border rounded-xl px-3 py-2 text-xs text-[#192A24] focus:outline-none ${
@@ -4112,7 +4116,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                     />
                     {!isMinGuestsValid && (
                       <span className="text-[10px] text-amber-700 font-bold mt-1 block">
-                        Note: Policy is minimum 30 guests for party celebrations.
+                        Note: Policy is minimum {selectedHall?.capacityMin || 20} guests for {selectedHall?.name || 'party celebrations'}.
                       </span>
                     )}
                     {!isMaxHallCapacityValid && selectedHall && (

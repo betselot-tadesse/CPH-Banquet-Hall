@@ -899,7 +899,11 @@ export class AppStorage {
       loaded.length === INITIAL_HALLS.length &&
       loaded.every(h => validIds.has(h.id) && (h.branch === 'CPH1' || h.branch === 'CPH2')) &&
       loaded[0]?.name === INITIAL_HALLS[0].name &&
-      loaded[1]?.name === INITIAL_HALLS[1].name;
+      loaded[0]?.capacityMin === INITIAL_HALLS[0].capacityMin &&
+      loaded[0]?.capacityMax === INITIAL_HALLS[0].capacityMax &&
+      loaded[1]?.name === INITIAL_HALLS[1].name &&
+      loaded[1]?.capacityMin === INITIAL_HALLS[1].capacityMin &&
+      loaded[1]?.capacityMax === INITIAL_HALLS[1].capacityMax;
 
     if (!isAlreadyMigrated) {
       saveToStorage(STORAGE_KEYS.HALLS, INITIAL_HALLS);

@@ -242,7 +242,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                     <span>Departmental Segregation</span>
                   </div>
                   <p className="text-xs text-[#3D5A4E] leading-relaxed">
-                    Strict 5-role RBAC separates sales booking, F&amp;B execution, Chef kitchen quantities, Accounts FIFO pricing, and GM oversight.
+                    Username &amp; Password RBAC with custom role creation separates sales booking, F&amp;B execution, Chef quantities, Accounts FIFO pricing, and GM oversight.
                   </p>
                 </div>
 
@@ -273,7 +273,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-extrabold text-[#192A24]">01. First Floor Big Hall</h3>
-                      <span className="text-xs font-mono font-bold text-[#236B50] tabular-nums">30 &ndash; 350 Guests &middot; 5,800 sq ft</span>
+                      <span className="text-xs font-mono font-bold text-[#236B50] tabular-nums">30 &ndash; 150 Guests (Max 150) &middot; 5,800 sq ft</span>
                     </div>
                     <p className="text-xs text-[#3D5A4E] leading-relaxed">
                       Primary grand hall supporting 3 configurable partitions (Left Side, Center, Right Side), stage &amp; projector, buffet island warmers, and private VIP room.
@@ -288,7 +288,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-extrabold text-[#192A24]">02. Suite room Hall</h3>
-                      <span className="text-xs font-mono font-bold text-[#236B50] tabular-nums">20 &ndash; 120 Guests &middot; 2,200 sq ft</span>
+                      <span className="text-xs font-mono font-bold text-[#236B50] tabular-nums">20 &ndash; 50 Guests (Max 50) &middot; 2,200 sq ft</span>
                     </div>
                     <p className="text-xs text-[#3D5A4E] leading-relaxed">
                       Dedicated boutique hall tailored for intimate family celebrations, executive meetings, and private banquets with dedicated serving line &amp; audio setup.
@@ -311,8 +311,8 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                     { title: 'Chef Costing Queue', desc: 'Menus A-L, BOM & stock usage' },
                     { title: 'Accounts & GL', desc: 'FIFO pricing, OCR/Excel & vouchers' },
                     { title: 'Growth & CRM', desc: 'Meta Ads ROAS, leads & WhatsApp' },
-                    { title: 'Analytics & AI', desc: 'YoY ledgers, heatmaps & Q&A' },
-                    { title: 'Vault & Audit', desc: 'AES-256 backups & tamper logs' },
+                    { title: 'Monthly & YoY Reports', desc: 'Month dropdown, heatmaps & PDFs' },
+                    { title: 'Data Mgmt & Roles', desc: 'Firebase sync, past sales & RBAC' },
                   ].map((m) => (
                     <div key={m.title} className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-lg p-3">
                       <div className="font-bold text-[#192A24]">{m.title}</div>
@@ -343,17 +343,17 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 <div>
                   <div className="text-[11px] font-bold text-[#236B50]">02. Security &amp; Organizational Governance</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
-                    Role-Based Access Control (5 Staff Profiles &amp; Strict Permissions)
+                    Dynamic Role-Based Access Control (Custom Roles &amp; Accounts)
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-xs font-bold text-[#192A24]">Slide 02 of 07</div>
-                  <div className="text-[11px] text-[#5A6F66]">PIN-Protected Role Views</div>
+                  <div className="text-[11px] text-[#5A6F66]">Username &amp; Password Auth &middot; Custom RBAC</div>
                 </div>
               </div>
 
               <p className="text-xs text-[#3D5A4E] leading-relaxed max-w-4xl">
-                Every staff member operates inside a dedicated, least-privilege workspace. Sensitive financial margins, supplier unit costs, and client pricing are strictly isolated between F&amp;B operations, kitchen production, accounting, marketing, and executive oversight.
+                Every staff user logs in with dedicated <strong>Username &amp; Password</strong> credentials inside a least-privilege workspace. <strong>General Manager</strong> and <strong>Marketing Executive</strong> can create custom roles, assign permissions, and manage active staff accounts via <strong>Roles &amp; Accounts</strong>.
               </p>
 
               {/* RBAC Matrix Table */}
@@ -361,89 +361,89 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#236B50] text-white">
-                      <th className="py-2.5 px-3 font-bold">Staff Role &amp; Profile</th>
-                      <th className="py-2.5 px-3 font-bold">Primary Modules</th>
-                      <th className="py-2.5 px-3 font-bold">Allowed Actions</th>
-                      <th className="py-2.5 px-3 font-bold">Strict Restrictions &amp; Blinders</th>
+                      <th className="py-2 px-3 font-bold">Staff Role &amp; Profile</th>
+                      <th className="py-2 px-3 font-bold">Primary Modules</th>
+                      <th className="py-2 px-3 font-bold">Allowed Actions</th>
+                      <th className="py-2 px-3 font-bold">Strict Restrictions &amp; Blinders</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E2ECE7]">
                     <tr className="bg-white">
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-2.5 px-3 align-top">
                         <div className="font-extrabold text-[#192A24]">General Manager</div>
                         <div className="text-[11px] text-[#5A6F66]">Abhishek Kumar &middot; Executive</div>
                       </td>
-                      <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Executive Reports, Pending Role Tracker, Receivables &amp; Halls, Annual &amp; YoY Reports, Audit Log &amp; Trail, Executive Board Pack PDF
+                      <td className="py-2.5 px-3 align-top text-[#3D5A4E]">
+                        Executive Reports, Pending Role Tracker, Receivables &amp; Halls, Monthly &amp; YoY Reports, Data Management, Roles &amp; Accounts, Board Pack PDF
                       </td>
-                      <td className="py-3 px-3 align-top text-[#192A24]">
-                        Inspect all P&amp;L, hall occupancy &amp; profit/hr yield, overdue receivables aging, staff workflow bottlenecks, audit logs, custom revenue goals, and export 1-click Monthly Board Pack PDF.
+                      <td className="py-2.5 px-3 align-top text-[#192A24]">
+                        Inspect all P&amp;L, hall yield, overdue receivables, bottlenecks &amp; audit logs; create/assign roles, manage staff accounts &amp; export Board Pack PDF.
                       </td>
-                      <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
-                        Strictly Read-Only: Cannot create, edit, cancel bookings, or alter kitchen/accounting figures.
+                      <td className="py-2.5 px-3 align-top text-amber-900 bg-amber-50/40">
+                        Operational Read-Only: Cannot create, edit, cancel bookings, or alter kitchen/accounting figures.
                       </td>
                     </tr>
 
                     <tr className="bg-[#FAFDFB]">
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-2.5 px-3 align-top">
                         <div className="font-extrabold text-[#192A24]">F&amp;B Supervisor</div>
                         <div className="text-[11px] text-[#5A6F66]">Banquet Ops Lead</div>
                       </td>
-                      <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Supervisor Desk, Bookings &amp; Calendar, Inquiries CRM, Invoices
+                      <td className="py-2.5 px-3 align-top text-[#3D5A4E]">
+                        Supervisor Desk, Bookings &amp; Calendar, Inquiries CRM, Invoices, Data Management
                       </td>
-                      <td className="py-3 px-3 align-top text-[#192A24]">
-                        Register bookings (With Food / Hall Only), set hall hours &amp; pricing, collect advances &amp; cash settlement, print FP &amp; BEO, confirm party ended.
+                      <td className="py-2.5 px-3 align-top text-[#192A24]">
+                        Register bookings (With Food / Hall Only), set hall hours &amp; setup dropdowns, collect advances &amp; balance, print FP &amp; BEO, confirm party ended.
                       </td>
-                      <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
+                      <td className="py-2.5 px-3 align-top text-amber-900 bg-amber-50/40">
                         Zero visibility into internal food costing, supplier prices, or net profit margins. Cannot cancel completed halls.
                       </td>
                     </tr>
 
                     <tr className="bg-white">
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-2.5 px-3 align-top">
                         <div className="font-extrabold text-[#192A24]">Executive Chef</div>
                         <div className="text-[11px] text-[#5A6F66]">Executive Head Chef</div>
                       </td>
-                      <td className="py-3 px-3 align-top text-[#3D5A4E]">
+                      <td className="py-2.5 px-3 align-top text-[#3D5A4E]">
                         Chef Dashboard, Costing Queue, Party Menus (Read), Recipes &amp; Calculators, Voucher Logs
                       </td>
-                      <td className="py-3 px-3 align-top text-[#192A24]">
+                      <td className="py-2.5 px-3 align-top text-[#192A24]">
                         Manage recipes &amp; BOMs, log actual kitchen ingredient quantities (party batch or dish-by-dish), issue digital Chef Stamp &amp; forward to Accounts.
                       </td>
-                      <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
+                      <td className="py-2.5 px-3 align-top text-amber-900 bg-amber-50/40">
                         Strictly blocked from viewing client bills, hall rental revenue, advances, or net hotel profit.
                       </td>
                     </tr>
 
                     <tr className="bg-[#FAFDFB]">
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-2.5 px-3 align-top">
                         <div className="font-extrabold text-[#192A24]">Accounts Executive</div>
                         <div className="text-[11px] text-[#5A6F66]">Purchasing &amp; Costing</div>
                       </td>
-                      <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Accounts Dashboard, FIFO Costing Queue (with Hall-Only, Calculators &amp; GL Reports), Financial &amp; YoY Reports, Invoices
+                      <td className="py-2.5 px-3 align-top text-[#3D5A4E]">
+                        Accounts Dashboard, FIFO Costing Queue (with Hall-Only &amp; GL Reports), Monthly &amp; YoY Reports, Invoices, Data Management
                       </td>
-                      <td className="py-3 px-3 align-top text-[#192A24]">
+                      <td className="py-2.5 px-3 align-top text-[#192A24]">
                         Match Chef quantities against Excel/OCR/Master Catalog unit prices, generate 3-part GL Posting Reports (Food/Hall-Only, 50 AED/hr Hall, Other Costs), lock finished records.
                       </td>
-                      <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
+                      <td className="py-2.5 px-3 align-top text-amber-900 bg-amber-50/40">
                         Cannot alter client bookings or modify Chef-stamped ingredient quantities; once posted, record is locked.
                       </td>
                     </tr>
 
                     <tr className="bg-white">
-                      <td className="py-3 px-3 align-top">
+                      <td className="py-2.5 px-3 align-top">
                         <div className="font-extrabold text-[#192A24]">Marketing Executive</div>
                         <div className="text-[11px] text-[#5A6F66]">Betselot &middot; Growth Lead</div>
                       </td>
-                      <td className="py-3 px-3 align-top text-[#3D5A4E]">
-                        Growth Dashboard, Room Service Costing, Meta Ads &amp; ROAS, Inquiries CRM, WhatsApp Guests, Bookings
+                      <td className="py-2.5 px-3 align-top text-[#3D5A4E]">
+                        Growth Dashboard, Room Service Costing, Meta Ads &amp; ROAS, Inquiries CRM, WhatsApp Guests, Data Management, Roles &amp; Accounts
                       </td>
-                      <td className="py-3 px-3 align-top text-[#192A24]">
-                        Manage Room Service dish ingredients &amp; AED pricing, import Meta Ads OCR/monthly reports, track ROAS/CPL, manage CRM leads, run WhatsApp guest retargeting.
+                      <td className="py-2.5 px-3 align-top text-[#192A24]">
+                        Manage Room Service costing, import Meta Ads &amp; pre-software totals, manage CRM &amp; WhatsApp guests, plus create/assign roles and manage staff accounts.
                       </td>
-                      <td className="py-3 px-3 align-top text-amber-900 bg-amber-50/40">
+                      <td className="py-2.5 px-3 align-top text-amber-900 bg-amber-50/40">
                         Cannot modify Chef banquet party ingredient logs or Accounts GL postings.
                       </td>
                     </tr>
@@ -518,14 +518,14 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   {
                     step: 'Stage 02',
                     owner: 'F&B Supervisor',
-                    title: 'Booking & Hall Conflict Guard',
-                    desc: 'Selects First Floor Big Hall or Suite room Hall, checks 1-party-per-date conflict, sets hours (50 AED/hr cost), service mode, and advance.',
+                    title: 'Booking & Capacity Guard',
+                    desc: 'Selects First Floor Big Hall (max 150) or Suite room Hall (max 50), checks date conflict, sets hours (50 AED/hr cost), setup & advance.',
                   },
                   {
                     step: 'Stage 03',
                     owner: 'F&B Supervisor',
-                    title: 'Function Prospectus & Edits',
-                    desc: 'Generates pre-party Function Prospectus (FP Sheet). Supports full Edit Modal & A4 Quick Edit prior to final BEO / completion.',
+                    title: 'FP Sheet & Dual Sign-Off',
+                    desc: 'Generates pre-party Function Prospectus with fixed pre-party payment terms and Guest + Supervisor signatures (no Manager sign needed).',
                   },
                   {
                     step: 'Stage 04',
@@ -653,7 +653,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                     <ul className="text-[11px] text-[#3D5A4E] space-y-1 leading-relaxed list-disc pl-4">
                       <li>Hall rental fee is waived (0.00 AED) when food is catered by Crystal Plaza Hotel.</li>
                       <li>Supports standardized Menus A&ndash;L across Arabic, Asian, Continental &amp; Filipino selections (60 / 80 / 100 AED per guest tiers) or fixed package pricing.</li>
-                      <li>Enforces operational rules: 30-guest minimum threshold and 1,500 AED minimum floor validation (50 AED/guest floor).</li>
+                      <li>Enforces hall capacity ceilings: up to 150 guests (First Floor Big Hall, min 30) and up to 50 guests (Suite room Hall, min 20) plus 1,500 AED floor validation.</li>
                       <li>Automatically routes to Chef &amp; Accounts costing queue after F&amp;B confirms party ended.</li>
                     </ul>
                   </div>
@@ -695,15 +695,15 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   </div>
 
                   <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
-                    <div className="text-xs font-extrabold text-[#192A24]">Scheduling, Filtering &amp; Protection Controls</div>
+                    <div className="text-xs font-extrabold text-[#192A24]">Scheduling, Setup Dropdowns &amp; Protection Controls</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-[#3D5A4E]">
                       <div className="bg-[#FAFDFB] border border-[#E2ECE7] rounded-lg p-2.5">
                         <div className="font-bold text-[#192A24]">Conflict &amp; Tentative Holds</div>
                         <div>Enforces 1 party per date conflict check plus 24h / 48h tentative hold timers with auto-expiry tracking.</div>
                       </div>
                       <div className="bg-[#FAFDFB] border border-[#E2ECE7] rounded-lg p-2.5">
-                        <div className="font-bold text-[#192A24]">Precision Registry Filters</div>
-                        <div>Filter by Hall (First Floor Big Hall / Suite room Hall), Date Range (All / Upcoming / Past / Specific Month), Search &amp; Sort.</div>
+                        <div className="font-bold text-[#192A24]">Smart Setup Dropdowns</div>
+                        <div>Table Cloth Color &amp; Seating Style feature preset dropdowns with &ldquo;Other&rdquo; custom text persistence.</div>
                       </div>
                       <div className="bg-[#FAFDFB] border border-[#E2ECE7] rounded-lg p-2.5">
                         <div className="font-bold text-[#192A24]">Pre-Prospectus Editability</div>
@@ -866,17 +866,16 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Quadrant 1: Executive Summary & Alerts */}
+                {/* Quadrant 1: Executive Summary & Monthly Dropdown */}
                 <div className="border border-[#D5E5DE] rounded-xl p-4 bg-[#FAFDFB] space-y-2">
                   <div className="flex items-center space-x-2">
                     <BarChart3 className="w-4 h-4 text-[#236B50]" />
-                    <h3 className="text-sm font-extrabold text-[#192A24]">Executive Summary &amp; Operational Alerts</h3>
+                    <h3 className="text-sm font-extrabold text-[#192A24]">Executive Summary, Alerts &amp; Monthly Dropdown</h3>
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
-                    <li><strong>GM &amp; Supervisor Summary Widget</strong>: High-level cards for Total Monthly Revenue, Active Bookings &amp; Guests, and Total Outstanding Receivables split cleanly across <em>First Floor Big Hall</em> &amp; <em>Suite room Hall</em>.</li>
-                    <li><strong>48-Hour Priority Notification Banner</strong>: Highlights Today&rsquo;s / imminent events carrying unresolved balances or missing F&amp;B Supervisor final readiness confirmation, with 1-click cash settlement &amp; confirm actions.</li>
-                    <li><strong>5-Day Upcoming Party Reminders</strong>: Automated alerts for F&amp;B, Chef &amp; Marketing 5 days ahead of scheduled events.</li>
-                    <li><strong>Daily Operations Checklist &amp; Goal Tracker</strong>: Interactive setup tasks per event alongside live custom monthly revenue goal progress.</li>
+                    <li><strong>Monthly General Reports Dropdown</strong>: Switch seamlessly between the current month and any previous month to inspect Banquet P&amp;L, hall yield, and printable PDF reports.</li>
+                    <li><strong>GM &amp; Supervisor Summary Widget</strong>: Cards for Monthly Revenue, Active Bookings &amp; Guests, and Receivables split across <em>First Floor Big Hall</em> (max 150) &amp; <em>Suite room Hall</em> (max 50).</li>
+                    <li><strong>48-Hour Priority &amp; 5-Day Reminders</strong>: Highlights imminent events needing balance settlement or readiness sign-off, with 1-click cash desk settlement.</li>
                   </ul>
                 </div>
 
@@ -884,12 +883,12 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 <div className="border border-[#D5E5DE] rounded-xl p-4 bg-[#FAFDFB] space-y-2">
                   <div className="flex items-center space-x-2">
                     <Megaphone className="w-4 h-4 text-[#236B50]" />
-                    <h3 className="text-sm font-extrabold text-[#192A24]">Meta Ads Attribution, ROAS &amp; OCR Import</h3>
+                    <h3 className="text-sm font-extrabold text-[#192A24]">Meta Ads Attribution, ROAS &amp; Prior-Month Reporting</h3>
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
-                    <li><strong>ROAS &amp; Seasonality Analytics</strong>: Compares monthly Meta Ad Spend, Cost Per Lead (CPL), Bookings vs. Leads funnel conversion, and Banquet Revenue across 2025&ndash;2026.</li>
-                    <li><strong>OCR Meta Ads Import</strong>: Drop Ads Manager screenshots or CSV/table rows into <code className="font-mono">MetaAdsOcrImportModal</code> to batch-import monthly spend &amp; lead metrics with 1-click Undo snapshot protection.</li>
-                    <li><strong>Rolling Forecast Widget</strong>: Projects revenue pace against confirmed pipeline and historical seasonality.</li>
+                    <li><strong>Completed-Month Report Cadence</strong>: Tracks prior-month Meta Ads completion cleanly (for example, in December Marketing generates &amp; submits November&rsquo;s report).</li>
+                    <li><strong>ROAS &amp; OCR Meta Ads Import</strong>: Drop Ads Manager screenshots or CSV rows to batch-import monthly spend, CPL, clicks, and leads with 1-click Undo snapshot protection.</li>
+                    <li><strong>Rolling Forecast &amp; Seasonality</strong>: Compares monthly ad attribution against confirmed banquet revenue across multi-year ledgers.</li>
                   </ul>
                 </div>
 
@@ -914,7 +913,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
                     <li><strong>End-to-End Stage Visibility</strong>: Tracks every booking step across Supervisor (Confirm &amp; Collect Cash), Chef (Log Food Used), and Accounts (FIFO / Hall-Only Costing &amp; GL).</li>
-                    <li><strong>Role Bottleneck Filtering</strong>: Filters pending bookings by responsible role plus tracks Marketing&rsquo;s monthly Meta Ads report status.</li>
+                    <li><strong>Role Bottleneck Filtering</strong>: Filters pending bookings by responsible role and verifies Marketing&rsquo;s completed previous-month Meta Ads report status.</li>
                     <li><strong>Instant Document Inspection</strong>: Opens any booking&rsquo;s FP Sheet or Official BEO directly from the GM oversight queue.</li>
                   </ul>
                 </div>
@@ -957,7 +956,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   <div className="border border-[#D5E5DE] rounded-xl p-3.5 bg-[#FAFDFB] space-y-1">
                     <div className="font-extrabold text-[#192A24]">1. Function Prospectus (FP)</div>
                     <div className="text-[11px] text-[#3D5A4E] leading-relaxed">
-                      Issued while balance is pending. Covers hall partition, timings, hours, guest count, buffet menu, and payment terms notice.
+                      Issued pre-settlement with fixed notice (<em>Full payments should be done before party starts</em>) plus Guest &amp; Supervisor signatures only.
                     </div>
                   </div>
 
@@ -984,29 +983,29 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 </div>
               </div>
 
-              {/* Bottom 2-Column Split: Reports & Security Vault */}
+              {/* Bottom 2-Column Split: Reports & Persistent Data Management */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
                   <div className="flex items-center space-x-2">
                     <FileText className="w-4 h-4 text-[#236B50]" />
-                    <h3 className="text-sm font-extrabold text-[#192A24]">Annual, YoY &amp; Profitability Analytics</h3>
+                    <h3 className="text-sm font-extrabold text-[#192A24]">Monthly Reports Dropdown &amp; Historical Entry</h3>
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
-                    <li><strong>Historical Banquet Ledger</strong>: Consolidates monthly banquet counts, guest volume, ad spend, revenue, and net profit across 2025 &amp; 2026.</li>
-                    <li><strong>Banquet Profitability Heatmap</strong>: Visualizes monthly margin percentages across Classic 60, Deluxe 80, Royal 100, Hall Only, and CPH1 Ledger rows.</li>
-                    <li><strong>Hall &amp; Trend Charts</strong>: Revenue vs Projected Area Chart, Monthly Net Profit Line Chart, MoM Growth Radial, and Margin Matrix by First Floor Big Hall &amp; Suite room Hall.</li>
+                    <li><strong>Current &amp; Previous Months Report</strong>: Select any month from the General Report dropdown to view Banquet revenue, costs, Meta Ads ROI, and export printable monthly PDFs.</li>
+                    <li><strong>Pre-Software Historical Registration</strong>: Enter prior banquet sales (individual parties or monthly totals) and legacy Meta Ads spend inside <strong>Data Management</strong>.</li>
+                    <li><strong>Banquet Heatmap &amp; Hall Analytics</strong>: Visualizes multi-year YoY margins across First Floor Big Hall (max 150) &amp; Suite room Hall (max 50).</li>
                   </ul>
                 </div>
 
                 <div className="border border-[#D5E5DE] rounded-xl p-4 bg-white space-y-2">
                   <div className="flex items-center space-x-2">
                     <Database className="w-4 h-4 text-[#236B50]" />
-                    <h3 className="text-sm font-extrabold text-[#192A24]">Encrypted Backup Vault &amp; Audit Trail</h3>
+                    <h3 className="text-sm font-extrabold text-[#192A24]">Data Management, Firebase Cloud Vault &amp; Audit Trail</h3>
                   </div>
                   <ul className="text-[11px] text-[#3D5A4E] space-y-1.5 list-disc pl-4 leading-relaxed">
-                    <li><strong>AES-256 Encrypted Snapshots</strong>: One-click vault snapshots with <strong>SHA-256 checksum</strong> verification and portable <code className="font-mono">.json</code> export/restore.</li>
-                    <li><strong>Chronological Audit Log</strong>: Records every critical action &mdash; bookings, edits, cancellations with policy reason, cash settlements, Chef stamps, GL postings, and GM unlock approvals.</li>
-                    <li><strong>Chef &amp; Accounts Log Tabs</strong>: Dedicated searchable voucher and payment history views inside the System Vault.</li>
+                    <li><strong>Persistent Cloud &amp; Update-Safe Storage</strong>: Syncs bookings, Meta reports, accounts, and roles to Firebase Firestore &amp; local storage with Deletion Tombstones so saved records remain intact across software updates until manually deleted.</li>
+                    <li><strong>AES-256 Encrypted Snapshots</strong>: Export/restore SHA-256 checksummed <code className="font-mono">.json</code> backup files at any time.</li>
+                    <li><strong>Chronological Audit Log</strong>: Records bookings, settlements, Chef stamps, GL postings, role/account updates, and manual deletions.</li>
                   </ul>
                 </div>
               </div>

@@ -723,7 +723,7 @@ export const GmOversightHub: React.FC<GmOversightHubProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[#E2ECE7]">
                   <div>
                     <div className="text-xs font-bold text-[#236B50]">
-                      Crystal Plaza Hotel · Cap {m.hall.capacityMin || 20}–{m.hall.capacityMax || 350} guests
+                      Crystal Plaza Hotel · Cap {m.hall.capacityMin || 20}–{m.hall.capacityMax || 150} guests
                     </div>
                     <h3 className="text-lg font-black text-[#192A24] mt-0.5">{m.hall.name}</h3>
                     <div className="text-xs text-[#5A6F66] tabular-nums mt-0.5">

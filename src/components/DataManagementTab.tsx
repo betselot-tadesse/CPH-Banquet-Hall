@@ -118,14 +118,14 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
   // =========================================================================
   const [partyDate, setPartyDate] = useState('2026-11-15');
   const [partyBranch, setPartyBranch] = useState<HotelBranch>('CPH1');
-  const [partyHallId, setPartyHallId] = useState<string>(halls[0]?.id || 'hall_cph1_first_floor');
+  const [partyHallId, setPartyHallId] = useState<string>(halls[0]?.id || 'hall_first_floor_big');
   const [partySlot, setPartySlot] = useState<TimeSlot>('evening');
   const [partyClientName, setPartyClientName] = useState('');
   const [partyClientPhone, setPartyClientPhone] = useState('');
   const [partyEventTypeSelect, setPartyEventTypeSelect] = useState('Wedding Reception');
   const [partyEventTypeCustom, setPartyEventTypeCustom] = useState('');
   const [partyHasFood, setPartyHasFood] = useState(true);
-  const [partyGuests, setPartyGuests] = useState('120');
+  const [partyGuests, setPartyGuests] = useState('80');
   const [partyGrossSelling, setPartyGrossSelling] = useState('');
   const [partyDirectCost, setPartyDirectCost] = useState('');
   const [partyPaidAmount, setPartyPaidAmount] = useState('');
@@ -225,7 +225,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
       branch: partyBranch,
       clientName: client,
       clientPhone: partyClientPhone.trim() || 'N/A',
-      hallId: selectedHall?.id || 'hall_cph1_first_floor',
+      hallId: selectedHall?.id || 'hall_first_floor_big',
       hallName: selectedHall?.name || 'First Floor Big Hall',
       hallSection: 'Full Banquet Hall',
       hallOffer: partyHasFood ? 'free_with_food' : 'hall_only_full',
@@ -853,7 +853,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
                   >
                     {halls.map((h) => (
                       <option key={h.id} value={h.id}>
-                        {h.name} ({h.branch})
+                        {h.name} (Up to {h.capacityMax} Guests · {h.branch})
                       </option>
                     ))}
                   </select>
@@ -934,14 +934,19 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
 
               <div className="p-4 rounded-2xl bg-[#F4F8F6] border border-[#D5E5DE] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                 <div>
-                  <label className="font-extrabold text-[#192A24] block mb-1">Guests Count *</label>
+                  <label className="font-extrabold text-[#192A24] block mb-1">
+                    Guests Count *{' '}
+                    <span className="font-semibold text-[#236B50]">
+                      (Up to {halls.find((h) => h.id === partyHallId)?.capacityMax || 150})
+                    </span>
+                  </label>
                   <input
                     type="number"
                     min="0"
                     required
                     value={partyGuests}
                     onChange={(e) => setPartyGuests(e.target.value)}
-                    placeholder="e.g. 120"
+                    placeholder="e.g. 80"
                     className="w-full px-3 py-2 rounded-xl border border-[#D5E5DE] bg-white font-mono font-bold"
                   />
                 </div>
