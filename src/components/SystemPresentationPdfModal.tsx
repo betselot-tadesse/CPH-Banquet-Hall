@@ -22,7 +22,7 @@ import {
   Users,
 } from 'lucide-react';
 import { BookingEvent, UserProfile } from '../types';
-import { downloadElementAsPdf } from '../utils/pdfDownloader';
+import { downloadElementAsPdf, getLastGeneratedPdf } from '../utils/pdfDownloader';
 import { HALL_FIXED_COST_PER_HOUR } from '../utils/costCalculations';
 
 interface SystemPresentationPdfModalProps {
@@ -51,7 +51,12 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
 }) => {
   const deckRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadFeedback, setDownloadFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [downloadFeedback, setDownloadFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    pdfUrl?: string;
+    filename?: string;
+  } | null>(null);
 
   if (!isOpen) return null;
 
@@ -68,21 +73,21 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
     setIsDownloading(true);
     setDownloadFeedback(null);
     try {
-      const ok = await downloadElementAsPdf(
-        deckRef.current,
-        'Crystal-Plaza-Banquets-System-Presentation.pdf',
-        {
-          filename: 'Crystal-Plaza-Banquets-System-Presentation.pdf',
-          orientation: 'landscape',
-          format: 'a4',
-          unit: 'mm',
-          margin: [5, 5, 5, 5],
-        }
-      );
+      const filename = 'Crystal-Plaza-Banquets-System-Presentation.pdf';
+      const ok = await downloadElementAsPdf(deckRef.current, filename, {
+        filename,
+        orientation: 'landscape',
+        format: 'a4',
+        unit: 'mm',
+        margin: [5, 5, 5, 5],
+      });
+      const artifact = getLastGeneratedPdf();
       if (ok) {
         setDownloadFeedback({
           type: 'success',
-          message: 'Downloaded A4 Landscape PDF (Crystal-Plaza-Banquets-System-Presentation.pdf)',
+          message: `Downloaded A4 Landscape PDF (${filename})`,
+          pdfUrl: artifact?.url,
+          filename: artifact?.filename || filename,
         });
       } else {
         setDownloadFeedback({
@@ -178,20 +183,31 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
 
         {downloadFeedback && (
           <div
-            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 ${
+            className={`px-3 py-2 rounded-xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
               downloadFeedback.type === 'success'
                 ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
                 : 'bg-amber-50 text-amber-900 border border-amber-200'
             }`}
           >
             <span>{downloadFeedback.message}</span>
-            <button
-              type="button"
-              onClick={() => setDownloadFeedback(null)}
-              className="text-[11px] font-bold underline shrink-0 cursor-pointer"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {downloadFeedback.pdfUrl && (
+                <a
+                  href={downloadFeedback.pdfUrl}
+                  download={downloadFeedback.filename || 'Crystal-Plaza-Banquets-System-Presentation.pdf'}
+                  className="px-2.5 py-1 rounded-lg bg-[#236B50] text-white text-[11px] font-bold hover:bg-[#1C5740] transition-colors"
+                >
+                  Save PDF File
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setDownloadFeedback(null)}
+                className="text-[11px] font-bold underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
       </div>

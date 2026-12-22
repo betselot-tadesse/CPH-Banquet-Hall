@@ -20,7 +20,7 @@ import {
   isPartyConfirmedEnded,
 } from '../utils/costCalculations';
 import { AppStorage } from '../services/storage';
-import { downloadElementAsPdf } from '../utils/pdfDownloader';
+import { downloadElementAsPdf, getLastGeneratedPdf } from '../utils/pdfDownloader';
 
 interface GmBoardPackPdfModalProps {
   isOpen: boolean;
@@ -55,7 +55,12 @@ export const GmBoardPackPdfModal: React.FC<GmBoardPackPdfModalProps> = ({
 
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  const [statusNotice, setStatusNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    ok: boolean;
+    text: string;
+    pdfUrl?: string;
+    filename?: string;
+  } | null>(null);
 
   const monthLabel = useMemo(() => {
     const [y, m] = selectedMonth.split('-').map(Number);
@@ -316,9 +321,15 @@ export const GmBoardPackPdfModal: React.FC<GmBoardPackPdfModalProps> = ({
         format: 'a4',
         margin: [6, 6, 6, 6],
       });
+      const artifact = getLastGeneratedPdf();
       setStatusNotice(
         ok
-          ? { ok: true, text: `Downloaded A4 Portrait Board Pack: ${filename}` }
+          ? {
+              ok: true,
+              text: `Downloaded A4 Portrait Board Pack: ${filename}`,
+              pdfUrl: artifact?.url,
+              filename: artifact?.filename || filename,
+            }
           : { ok: false, text: 'Automatic download failed — please use Print -> Save as PDF.' }
       );
     } finally {
@@ -394,18 +405,29 @@ export const GmBoardPackPdfModal: React.FC<GmBoardPackPdfModalProps> = ({
 
         {statusNotice && (
           <div
-            className={`mx-4 sm:mx-6 mt-3 px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center space-x-2 print:hidden ${
+            className={`mx-4 sm:mx-6 mt-3 px-4 py-2.5 rounded-xl border text-xs font-bold flex flex-wrap items-center justify-between gap-2 print:hidden ${
               statusNotice.ok
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
-            {statusNotice.ok ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+            <div className="flex items-center space-x-2">
+              {statusNotice.ok ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+              )}
+              <span>{statusNotice.text}</span>
+            </div>
+            {statusNotice.pdfUrl && (
+              <a
+                href={statusNotice.pdfUrl}
+                download={statusNotice.filename || `Crystal-Plaza-Board-Pack-${selectedMonth}.pdf`}
+                className="px-2.5 py-1 rounded-lg bg-[#236B50] text-white text-[11px] font-bold hover:bg-[#1C5740] transition-colors shrink-0"
+              >
+                Save PDF File
+              </a>
             )}
-            <span>{statusNotice.text}</span>
           </div>
         )}
 

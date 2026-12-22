@@ -11,12 +11,24 @@ export interface PdfExportOptions {
   timeoutMs?: number;
 }
 
+export interface GeneratedPdfArtifact {
+  filename: string;
+  url: string;
+  createdAt: number;
+}
+
 // 96 DPI A4 pixel widths so mobile 375px screens render true desktop A4 proportions
 const A4_PORTRAIT_PX = 794;
 const A4_LANDSCAPE_PX = 1123;
 
 let sharedColorCtx: CanvasRenderingContext2D | null = null;
 const colorCache = new Map<string, string>();
+const sanitizedCssCache = new Map<string, string>();
+let lastGeneratedPdf: GeneratedPdfArtifact | null = null;
+
+export function getLastGeneratedPdf(): GeneratedPdfArtifact | null {
+  return lastGeneratedPdf;
+}
 
 function getColorContext(): CanvasRenderingContext2D | null {
   if (sharedColorCtx) return sharedColorCtx;
@@ -76,17 +88,49 @@ function resolveCssColorToRgba(colorExpr: string): string | null {
 
 const UNSUPPORTED_COLOR_FN_RE = /(oklch|oklab|color-mix|light-dark|lch|lab|color)\(/i;
 
-function sanitizeCssTextModernColors(cssText: string): string {
-  if (!UNSUPPORTED_COLOR_FN_RE.test(cssText)) return cssText;
+function extractResolvedCssVars(cssText: string): Map<string, string> {
+  const vars = new Map<string, string>();
+  const varDeclRe = /(--[a-zA-Z0-9_-]+)\s*:\s*([^;}{]+?)(?:;|(?=\}))/g;
+  let match: RegExpExecArray | null;
+  while ((match = varDeclRe.exec(cssText)) !== null) {
+    const name = match[1];
+    const val = match[2].trim();
+    if (!val || val.includes('var(') || UNSUPPORTED_COLOR_FN_RE.test(val)) continue;
+    vars.set(name, val);
+  }
+  return vars;
+}
 
-  // Iteratively resolve balanced modern color functions from innermost outward
+function substituteKnownVars(expr: string, cssVars: Map<string, string>): string {
+  if (!expr.includes('var(') || cssVars.size === 0) return expr;
+  return expr.replace(/var\(\s*(--[a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\)/g, (full, varName: string, fallback?: string) => {
+    const resolved = cssVars.get(varName);
+    if (resolved) return resolved;
+    if (fallback && !fallback.includes('var(')) return fallback.trim();
+    return full;
+  });
+}
+
+function sanitizeCssTextModernColors(cssText: string, cacheKey?: string): string {
+  if (!UNSUPPORTED_COLOR_FN_RE.test(cssText)) return cssText;
+  if (cacheKey) {
+    const cached = sanitizedCssCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
   let output = cssText;
   const fnNames = ['oklch', 'oklab', 'lch', 'lab', 'color-mix', 'light-dark', 'color'];
+  let cssVars = new Map<string, string>();
 
   for (let pass = 0; pass < 3; pass++) {
+    if (pass === 1) {
+      // Refresh variable map after Pass 0 resolved standalone oklch()/oklab() variable definitions
+      cssVars = extractResolvedCssVars(output);
+    }
+
     let changed = false;
     let i = 0;
-    let result = '';
+    const chunks: string[] = [];
 
     while (i < output.length) {
       let matchedFn: string | null = null;
@@ -94,7 +138,6 @@ function sanitizeCssTextModernColors(cssText: string): string {
 
       for (const fn of fnNames) {
         if (lowerSlice.startsWith(`${fn}(`)) {
-          // Ensure word boundary before function name (not part of another identifier)
           const prevChar = i > 0 ? output[i - 1] : '';
           if (!/[a-zA-Z0-9_-]/.test(prevChar)) {
             matchedFn = fn;
@@ -104,12 +147,17 @@ function sanitizeCssTextModernColors(cssText: string): string {
       }
 
       if (!matchedFn) {
-        result += output[i];
-        i++;
+        // Fast-forward to next possible function token for speed on large stylesheets
+        const nextIdx = output.slice(i + 1).search(UNSUPPORTED_COLOR_FN_RE);
+        if (nextIdx === -1) {
+          chunks.push(output.slice(i));
+          break;
+        }
+        chunks.push(output.slice(i, i + 1 + nextIdx));
+        i = i + 1 + nextIdx;
         continue;
       }
 
-      // Find matching closing parenthesis
       const startParen = i + matchedFn.length;
       let depth = 0;
       let j = startParen;
@@ -123,59 +171,209 @@ function sanitizeCssTextModernColors(cssText: string): string {
       }
 
       if (depth !== 0) {
-        result += output[i];
+        chunks.push(output[i]);
         i++;
         continue;
       }
 
-      const fullExpr = output.slice(i, j + 1);
-      // Skip unresolved CSS variables; computed element styles handle those
+      let fullExpr = output.slice(i, j + 1);
+      if (pass >= 1 && fullExpr.includes('var(')) {
+        fullExpr = substituteKnownVars(fullExpr, cssVars);
+      }
+
       if (fullExpr.includes('var(')) {
-        result += matchedFn === 'color-mix' ? 'rgba(35, 107, 80, 0.12)' : '#192A24';
-        changed = true;
+        // Defer var-bearing expressions on Pass 0 so CSS custom properties resolve first
+        if (pass === 0) {
+          chunks.push(fullExpr);
+        } else {
+          chunks.push(matchedFn === 'color-mix' ? 'rgba(35, 107, 80, 0.12)' : '#192A24');
+          changed = true;
+        }
       } else {
         const resolved = resolveCssColorToRgba(fullExpr);
         if (resolved) {
-          result += resolved;
+          chunks.push(resolved);
           changed = true;
         } else {
-          result += matchedFn === 'color-mix' ? 'rgba(35, 107, 80, 0.12)' : '#192A24';
+          chunks.push(matchedFn === 'color-mix' ? 'rgba(35, 107, 80, 0.12)' : '#192A24');
           changed = true;
         }
       }
       i = j + 1;
     }
 
-    output = result;
-    if (!changed || !UNSUPPORTED_COLOR_FN_RE.test(output)) break;
+    output = chunks.join('');
+    if ((!changed && pass >= 1) || !UNSUPPORTED_COLOR_FN_RE.test(output)) break;
   }
 
+  if (cacheKey) {
+    sanitizedCssCache.set(cacheKey, output);
+  }
   return output;
+}
+
+function getLiveStylesheetMap(): Map<string, string> {
+  const map = new Map<string, string>();
+  if (typeof document === 'undefined') return map;
+
+  const sheets = Array.from(document.styleSheets || []);
+  for (const sheet of sheets) {
+    const href = sheet.href;
+    if (!href) continue;
+    try {
+      // Accessing cssRules throws SecurityError on cross-origin stylesheets (like Google Fonts)
+      const rules = sheet.cssRules;
+      if (!rules || rules.length === 0) continue;
+      let rawCss = '';
+      for (let i = 0; i < rules.length; i++) {
+        rawCss += rules[i].cssText + '\n';
+      }
+      map.set(href, rawCss);
+    } catch {
+      // Cross-origin sheet — skip safely
+    }
+  }
+  return map;
+}
+
+function sanitizeStylesheetsInClonedDoc(clonedDoc: Document, stripExternalLinks: boolean): void {
+  // Remove scripts/noscripts in clone so nothing executes or slows down parsing
+  clonedDoc.querySelectorAll('script, noscript').forEach((node) => node.remove());
+
+  // 1. Convert readable same-origin <link rel="stylesheet"> (Vite prod bundles with oklch/oklab/color-mix)
+  //    into sanitized inline <style> tags inside the cloned document
+  const liveSheets = getLiveStylesheetMap();
+  const linkNodes = Array.from(clonedDoc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'));
+
+  for (const linkEl of linkNodes) {
+    const href = linkEl.href || linkEl.getAttribute('href') || '';
+    const resolvedHref = (() => {
+      try {
+        return new URL(href, window.location.href).href;
+      } catch {
+        return href;
+      }
+    })();
+
+    const rawCss = liveSheets.get(resolvedHref) || liveSheets.get(href);
+    if (rawCss) {
+      const sanitizedCss = sanitizeCssTextModernColors(rawCss, `link:${resolvedHref}`);
+      const styleEl = clonedDoc.createElement('style');
+      styleEl.setAttribute('data-pdf-inlined-sheet', 'true');
+      styleEl.textContent = sanitizedCss;
+      linkEl.parentNode?.insertBefore(styleEl, linkEl);
+      linkEl.remove();
+    } else if (stripExternalLinks) {
+      linkEl.remove();
+    }
+  }
+
+  // 2. Sanitize inline <style> rules (Vite dev mode & custom styles)
+  const styleNodes = Array.from(clonedDoc.querySelectorAll('style'));
+  for (let idx = 0; idx < styleNodes.length; idx++) {
+    const styleEl = styleNodes[idx];
+    if (styleEl.hasAttribute('data-pdf-inlined-sheet')) continue;
+    const text = styleEl.textContent;
+    if (text && UNSUPPORTED_COLOR_FN_RE.test(text)) {
+      const key = text.length > 2048 ? `style:${text.length}:${text.slice(0, 64)}:${text.slice(-64)}` : undefined;
+      styleEl.textContent = sanitizeCssTextModernColors(text, key);
+    }
+  }
+}
+
+function normalizeElementModernColors(el: HTMLElement, cloneWin: Window): void {
+  let cs: CSSStyleDeclaration | null = null;
+  try {
+    cs = cloneWin.getComputedStyle(el);
+  } catch {
+    return;
+  }
+  if (!cs || cs.display === 'none') return;
+
+  const colorProps: Array<[keyof CSSStyleDeclaration, string]> = [
+    ['color', 'color'],
+    ['backgroundColor', 'background-color'],
+    ['borderTopColor', 'border-top-color'],
+    ['borderRightColor', 'border-right-color'],
+    ['borderBottomColor', 'border-bottom-color'],
+    ['borderLeftColor', 'border-left-color'],
+    ['outlineColor', 'outline-color'],
+    ['textDecorationColor', 'text-decoration-color'],
+    ['webkitTextStrokeColor', '-webkit-text-stroke-color'],
+  ];
+
+  for (const [jsProp, cssProp] of colorProps) {
+    const val = String(cs[jsProp] || '');
+    if (val && UNSUPPORTED_COLOR_FN_RE.test(val)) {
+      const safe = resolveCssColorToRgba(val);
+      if (safe) {
+        el.style.setProperty(cssProp, safe, 'important');
+      }
+    }
+  }
+
+  const bgImg = cs.backgroundImage;
+  if (bgImg && bgImg !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(bgImg)) {
+    const sanitizedBgImg = sanitizeCssTextModernColors(bgImg);
+    if (UNSUPPORTED_COLOR_FN_RE.test(sanitizedBgImg)) {
+      const bgCol = resolveCssColorToRgba(cs.backgroundColor) || '#ffffff';
+      el.style.setProperty('background-image', 'none', 'important');
+      el.style.setProperty('background-color', bgCol, 'important');
+    } else {
+      el.style.setProperty('background-image', sanitizedBgImg, 'important');
+    }
+  }
+
+  const listImg = cs.listStyleImage;
+  if (listImg && listImg !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(listImg)) {
+    el.style.setProperty('list-style-image', 'none', 'important');
+  }
+
+  const boxShadow = cs.boxShadow;
+  if (boxShadow && boxShadow !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(boxShadow)) {
+    el.style.setProperty('box-shadow', 'none', 'important');
+  }
+
+  const textShadow = cs.textShadow;
+  if (textShadow && textShadow !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(textShadow)) {
+    el.style.setProperty('text-shadow', 'none', 'important');
+  }
+
+  if (el instanceof SVGElement) {
+    const fill = cs.fill;
+    if (fill && UNSUPPORTED_COLOR_FN_RE.test(fill)) {
+      const safeFill = resolveCssColorToRgba(fill);
+      if (safeFill) el.style.setProperty('fill', safeFill, 'important');
+    }
+    const stroke = cs.stroke;
+    if (stroke && UNSUPPORTED_COLOR_FN_RE.test(stroke)) {
+      const safeStroke = resolveCssColorToRgba(stroke);
+      if (safeStroke) el.style.setProperty('stroke', safeStroke, 'important');
+    }
+  }
 }
 
 function sanitizeClonedDocumentForHtml2Canvas(
   clonedDoc: Document,
   clonedRoot: HTMLElement,
   targetWidthPx: number,
-  isLandscape: boolean
+  isLandscape: boolean,
+  stripExternalLinks: boolean
 ): void {
-  // 1. Force desktop A4 viewport sizing inside the clone regardless of mobile screen width
+  // 1. Force clean A4 viewport sizing inside the clone regardless of mobile screen width
   clonedDoc.documentElement.style.width = `${targetWidthPx}px`;
   clonedDoc.documentElement.style.maxWidth = 'none';
+  clonedDoc.documentElement.style.backgroundColor = '#ffffff';
   clonedDoc.body.style.width = `${targetWidthPx}px`;
   clonedDoc.body.style.maxWidth = 'none';
   clonedDoc.body.style.margin = '0';
   clonedDoc.body.style.padding = '0';
   clonedDoc.body.style.backgroundColor = '#ffffff';
+  clonedDoc.body.style.color = '#192A24';
   clonedDoc.body.style.overflow = 'visible';
 
-  // 2. Sanitize inline <style> rules and Tailwind v4 compiled sheets containing oklch/oklab/color-mix
-  const styleNodes = Array.from(clonedDoc.querySelectorAll('style'));
-  for (const styleEl of styleNodes) {
-    if (styleEl.textContent && UNSUPPORTED_COLOR_FN_RE.test(styleEl.textContent)) {
-      styleEl.textContent = sanitizeCssTextModernColors(styleEl.textContent);
-    }
-  }
+  // 2. Sanitize both <link rel="stylesheet"> (production) and <style> (dev) sheets
+  sanitizeStylesheetsInClonedDoc(clonedDoc, stripExternalLinks);
 
   // Inject hard resets for animations, backdrop-blur, and print-hidden chrome inside the clone
   const overrideStyle = clonedDoc.createElement('style');
@@ -196,7 +394,7 @@ function sanitizeClonedDocumentForHtml2Canvas(
   `;
   clonedDoc.head.appendChild(overrideStyle);
 
-  // 3. Unclip scrollable modal ancestors so full height captures cleanly
+  // 3. Unclip scrollable & fixed modal ancestors cleanly so full page captures from (0, 0)
   let ancestor: HTMLElement | null = clonedRoot.parentElement;
   while (ancestor && ancestor !== clonedDoc.body) {
     ancestor.style.overflow = 'visible';
@@ -205,8 +403,17 @@ function sanitizeClonedDocumentForHtml2Canvas(
     ancestor.style.maxHeight = 'none';
     ancestor.style.height = 'auto';
     ancestor.style.maxWidth = 'none';
+    ancestor.style.width = 'auto';
+    ancestor.style.padding = '0';
+    ancestor.style.margin = '0';
+    ancestor.style.border = 'none';
+    ancestor.style.background = 'transparent';
+    ancestor.style.boxShadow = 'none';
     ancestor.style.transform = 'none';
     ancestor.style.position = 'static';
+    ancestor.style.display = 'block';
+    ancestor.scrollTop = 0;
+    ancestor.scrollLeft = 0;
     ancestor = ancestor.parentElement;
   }
 
@@ -230,76 +437,15 @@ function sanitizeClonedDocumentForHtml2Canvas(
     box.style.maxHeight = 'none';
   }
 
-  // 5. Walk cloned nodes and normalize any computed modern color functions + drop heavy shadows
+  // 5. Walk root document & target subtree and normalize any computed modern color functions
   const cloneWin = clonedDoc.defaultView || window;
-  const allElements: HTMLElement[] = [
-    clonedRoot,
-    ...Array.from(clonedRoot.querySelectorAll<HTMLElement>('*')),
-  ];
+  normalizeElementModernColors(clonedDoc.documentElement, cloneWin);
+  normalizeElementModernColors(clonedDoc.body, cloneWin);
+  normalizeElementModernColors(clonedRoot, cloneWin);
 
-  for (const el of allElements) {
-    let cs: CSSStyleDeclaration | null = null;
-    try {
-      cs = cloneWin.getComputedStyle(el);
-    } catch {
-      continue;
-    }
-    if (!cs || cs.display === 'none') continue;
-
-    // Color properties html2canvas parses
-    const colorProps: Array<[keyof CSSStyleDeclaration, string]> = [
-      ['color', 'color'],
-      ['backgroundColor', 'background-color'],
-      ['borderTopColor', 'border-top-color'],
-      ['borderRightColor', 'border-right-color'],
-      ['borderBottomColor', 'border-bottom-color'],
-      ['borderLeftColor', 'border-left-color'],
-      ['outlineColor', 'outline-color'],
-      ['textDecorationColor', 'text-decoration-color'],
-    ];
-
-    for (const [jsProp, cssProp] of colorProps) {
-      const val = String(cs[jsProp] || '');
-      if (val && UNSUPPORTED_COLOR_FN_RE.test(val)) {
-        const safe = resolveCssColorToRgba(val);
-        if (safe) {
-          el.style.setProperty(cssProp, safe, 'important');
-        }
-      }
-    }
-
-    // Background-image gradients with oklch/oklab/color-mix
-    const bgImg = cs.backgroundImage;
-    if (bgImg && bgImg !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(bgImg)) {
-      const sanitizedBgImg = sanitizeCssTextModernColors(bgImg);
-      if (UNSUPPORTED_COLOR_FN_RE.test(sanitizedBgImg)) {
-        const bgCol = resolveCssColorToRgba(cs.backgroundColor) || '#ffffff';
-        el.style.setProperty('background-image', 'none', 'important');
-        el.style.setProperty('background-color', bgCol, 'important');
-      } else {
-        el.style.setProperty('background-image', sanitizedBgImg, 'important');
-      }
-    }
-
-    // Box shadows can carry Tailwind v4 oklch/color-mix tokens
-    const boxShadow = cs.boxShadow;
-    if (boxShadow && boxShadow !== 'none' && UNSUPPORTED_COLOR_FN_RE.test(boxShadow)) {
-      el.style.setProperty('box-shadow', 'none', 'important');
-    }
-
-    // SVG attributes/styles
-    if (el instanceof SVGElement) {
-      const fill = cs.fill;
-      if (fill && UNSUPPORTED_COLOR_FN_RE.test(fill)) {
-        const safeFill = resolveCssColorToRgba(fill);
-        if (safeFill) el.style.setProperty('fill', safeFill, 'important');
-      }
-      const stroke = cs.stroke;
-      if (stroke && UNSUPPORTED_COLOR_FN_RE.test(stroke)) {
-        const safeStroke = resolveCssColorToRgba(stroke);
-        if (safeStroke) el.style.setProperty('stroke', safeStroke, 'important');
-      }
-    }
+  const descendants = Array.from(clonedRoot.querySelectorAll<HTMLElement>('*'));
+  for (const el of descendants) {
+    normalizeElementModernColors(el, cloneWin);
   }
 }
 
@@ -320,7 +466,6 @@ function resolveOrientation(
   if (requested === 'portrait' || requested === 'landscape') {
     return requested;
   }
-  // Auto-detect wide presentations or wide 12-month tables
   if (
     element.querySelector('.presentation-slide-page, [data-pdf-orientation="landscape"]') ||
     element.dataset.pdfOrientation === 'landscape'
@@ -338,8 +483,6 @@ function collectVisibleExplicitPages(root: HTMLElement): HTMLElement[] {
     root.querySelectorAll<HTMLElement>('[data-pdf-page], .presentation-slide-page, .a4-document-page')
   );
 
-  // Filter out hidden elements (e.g. Tailwind 'hidden' / display:none tabs in BanquetPartyA4Sheet)
-  // and keep top-level page nodes (avoid capturing nested children that also match)
   const visible = candidates.filter((el) => {
     if (el.classList.contains('hidden')) return false;
     let cur: HTMLElement | null = el;
@@ -358,13 +501,13 @@ function collectVisibleExplicitPages(root: HTMLElement): HTMLElement[] {
   );
 }
 
-async function captureElementCanvas(
+async function runSingleHtml2CanvasCapture(
   el: HTMLElement,
   targetWidthPx: number,
   isLandscape: boolean,
-  scale: number
+  scale: number,
+  stripExternalLinks: boolean
 ): Promise<HTMLCanvasElement> {
-  // Ensure an id/marker attribute so we locate the exact element inside html2canvas's cloned doc
   const markerAttr = 'data-pdf-capture-target';
   const markerVal = `cap_${Math.random().toString(36).slice(2, 10)}`;
   el.setAttribute(markerAttr, markerVal);
@@ -378,14 +521,47 @@ async function captureElementCanvas(
       allowTaint: false,
       backgroundColor: '#ffffff',
       logging: false,
-      imageTimeout: 4000,
+      imageTimeout: stripExternalLinks ? 1500 : 4000,
       removeContainer: true,
       windowWidth,
+      scrollX: 0,
+      scrollY: 0,
+      ignoreElements: (node: Element) => {
+        if (node.tagName === 'SCRIPT' || node.tagName === 'NOSCRIPT') {
+          return true;
+        }
+        if (
+          node instanceof HTMLElement &&
+          (node.classList.contains('print:hidden') ||
+            node.classList.contains('no-print') ||
+            node.classList.contains('print-hidden'))
+        ) {
+          return true;
+        }
+        // Skip everything inside <body> outside el's ancestor/descendant chain
+        // (avoids cloning/rendering background app views and other slides on every page capture)
+        if (
+          node !== el &&
+          document.body &&
+          document.body.contains(node) &&
+          !el.contains(node) &&
+          !node.contains(el)
+        ) {
+          return true;
+        }
+        return false;
+      },
       onclone: (clonedDoc: Document) => {
         const clonedTarget = clonedDoc.querySelector<HTMLElement>(`[${markerAttr}="${markerVal}"]`);
         if (clonedTarget) {
           clonedTarget.removeAttribute(markerAttr);
-          sanitizeClonedDocumentForHtml2Canvas(clonedDoc, clonedTarget, targetWidthPx, isLandscape);
+          sanitizeClonedDocumentForHtml2Canvas(
+            clonedDoc,
+            clonedTarget,
+            targetWidthPx,
+            isLandscape,
+            stripExternalLinks
+          );
         }
       },
     });
@@ -394,29 +570,90 @@ async function captureElementCanvas(
   }
 }
 
+async function captureElementCanvas(
+  el: HTMLElement,
+  targetWidthPx: number,
+  isLandscape: boolean,
+  scale: number
+): Promise<HTMLCanvasElement> {
+  try {
+    const canvas = await runSingleHtml2CanvasCapture(el, targetWidthPx, isLandscape, scale, false);
+    if (canvas && canvas.width > 0 && canvas.height > 0) {
+      return canvas;
+    }
+  } catch (err) {
+    console.warn('Primary PDF capture pass failed, retrying with hardened fallback:', err);
+  }
+
+  // Fallback capture pass: strip external font/sheet links and capture at safe 1.25x scale
+  return runSingleHtml2CanvasCapture(el, targetWidthPx, isLandscape, Math.min(scale, 1.25), true);
+}
+
 function triggerBlobPdfDownload(doc: jsPDF, safeFilename: string): boolean {
   try {
-    const blob = doc.output('blob');
+    const pdfArrayBuffer = doc.output('arraybuffer');
+    const blob = new Blob([pdfArrayBuffer], { type: 'application/pdf' });
+
+    // Legacy Edge/IE support if present
+    const nav = navigator as Navigator & { msSaveOrOpenBlob?: (b: Blob, name: string) => boolean };
+    if (typeof nav.msSaveOrOpenBlob === 'function') {
+      nav.msSaveOrOpenBlob(blob, safeFilename);
+      return true;
+    }
+
     const url = URL.createObjectURL(blob);
+    const previousUrl = lastGeneratedPdf?.url;
+    lastGeneratedPdf = {
+      filename: safeFilename,
+      url,
+      createdAt: Date.now(),
+    };
+
+    if (previousUrl && previousUrl !== url) {
+      window.setTimeout(() => {
+        try {
+          URL.revokeObjectURL(previousUrl);
+        } catch {
+          // ignore
+        }
+      }, 15000);
+    }
+
     const link = document.createElement('a');
     link.href = url;
     link.download = safeFilename;
+    link.type = 'application/pdf';
     link.rel = 'noopener noreferrer';
     link.style.display = 'none';
     document.body.appendChild(link);
     link.click();
+
     window.setTimeout(() => {
       if (link.parentNode) {
         link.parentNode.removeChild(link);
       }
-      URL.revokeObjectURL(url);
-    }, 1500);
+    }, 1000);
+
+    // Keep blob URL valid for 3 minutes so slow mobile download managers or manual retry links succeed
+    window.setTimeout(() => {
+      if (lastGeneratedPdf?.url === url) {
+        lastGeneratedPdf = null;
+      }
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    }, 180000);
+
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('Blob PDF link download fallback to doc.save:', err);
     try {
       doc.save(safeFilename);
       return true;
-    } catch {
+    } catch (saveErr) {
+      console.error('jsPDF save also failed:', saveErr);
       return false;
     }
   }
@@ -448,7 +685,8 @@ export async function downloadElementAsPdf(
   // Keep canvas memory safe on mobile browsers while staying crisp on A4
   const isNarrowDevice = typeof window !== 'undefined' && window.innerWidth < 768;
   const scale = options.scale ?? (isMultiSlideDeck || isNarrowDevice ? 1.5 : 2);
-  const timeoutMs = options.timeoutMs ?? (isMultiSlideDeck ? 28000 : 16000);
+  const timeoutMs =
+    options.timeoutMs ?? (isMultiSlideDeck ? Math.max(45000, pagesToCapture.length * 8000) : 25000);
 
   const runPdfExport = async (): Promise<boolean> => {
     const doc = new jsPDF({
@@ -476,7 +714,6 @@ export async function downloadElementAsPdf(
       const imgData = canvas.toDataURL('image/jpeg', 0.94);
 
       if (pagesToCapture.length > 1) {
-        // Multi-slide / explicit multi-page mode: fit cleanly inside a single A4 page per slide/section
         if (hasAddedFirstPage) {
           doc.addPage(format, orientation);
         }
@@ -495,7 +732,6 @@ export async function downloadElementAsPdf(
         const offsetY = mTop + Math.max(0, (usableHeightMm - renderH) / 2);
         doc.addImage(imgData, 'JPEG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
       } else {
-        // Single long container mode: fit neatly if <= 6% overflow, otherwise slice cleanly across A4 pages
         const naturalRenderH = (canvas.height * usableWidthMm) / canvas.width;
 
         if (naturalRenderH <= usableHeightMm * 1.06) {
@@ -510,7 +746,6 @@ export async function downloadElementAsPdf(
           const offsetX = mLeft + (usableWidthMm - renderW) / 2;
           doc.addImage(imgData, 'JPEG', offsetX, mTop, renderW, renderH, undefined, 'FAST');
         } else {
-          // Paginate long single-container report onto clean A4 slices
           const pxPerMm = canvas.width / usableWidthMm;
           const sliceHeightPx = Math.max(100, Math.floor(usableHeightMm * pxPerMm));
           let yOffsetPx = 0;
@@ -553,7 +788,7 @@ export async function downloadElementAsPdf(
         }
       }
 
-      // Yield to browser main thread between pages so UI spinner never freezes
+      // Yield to browser main thread between pages so UI spinner stays responsive
       if (idx < pagesToCapture.length - 1) {
         await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       }
@@ -574,10 +809,9 @@ export async function downloadElementAsPdf(
       }, timeoutMs);
     });
 
-    const result = await Promise.race([runPdfExport(), timeoutPromise]);
-    return result;
+    return await Promise.race([runPdfExport(), timeoutPromise]);
   } catch (error) {
-    console.warn('Direct A4 PDF generation failed or timed out:', error);
+    console.error('Direct A4 PDF generation failed or timed out:', error);
     return false;
   } finally {
     if (timeoutHandle !== undefined) {
