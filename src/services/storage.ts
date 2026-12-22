@@ -344,26 +344,51 @@ export class AppStorage {
     );
   }
 
+  private static sessionUser: UserProfile | null = null;
+
   private static normalizeUsername(raw?: string, fallbackName?: string, fallbackEmail?: string): string {
-    const candidate = (raw || fallbackEmail?.split('@')[0] || fallbackName || 'staff')
+    const candidate = (raw || fallbackEmail || fallbackName || 'staff')
       .trim()
       .replace(/^@+/, '')
       .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, '.')
+      .replace(/[^a-z0-9._@+-]+/g, '.')
       .replace(/^\.+|\.+$/g, '');
-    return candidate.length >= 3 ? candidate.slice(0, 32) : `${candidate || 'staff'}_user`.slice(0, 32);
+    return candidate.length >= 3 ? candidate.slice(0, 80) : `${candidate || 'staff'}_user`.slice(0, 80);
   }
 
   private static normalizeUserProfile(u: UserProfile): UserProfile {
     const defaultRole = DEFAULT_ROLE_DEFINITIONS.find(r => r.baseRole === u.role);
     const matchedInit = INITIAL_USERS.find(init => init.id === u.id);
-    const resolvedUsername = u.username
+    const legacyUsernameMap: Record<string, string> = {
+      user_gm: 'abhishek',
+      user_marketing: 'betselot',
+      user_accounts: 'accounts',
+    };
+    const currentClean = (u.username || '').trim().replace(/^@+/, '').toLowerCase();
+    const isLegacyDefaultAccount = Boolean(
+      matchedInit && legacyUsernameMap[u.id] && (!currentClean || currentClean === legacyUsernameMap[u.id])
+    );
+
+    const resolvedUsername = isLegacyDefaultAccount
+      ? matchedInit!.username
+      : u.username
       ? this.normalizeUsername(u.username)
       : matchedInit?.username || this.normalizeUsername(undefined, u.name, u.email);
-    const hasPassword = Boolean(u.passwordHash);
+
+    const resolvedEmail =
+      u.email ||
+      (resolvedUsername.includes('@') ? resolvedUsername : matchedInit?.email);
+
+    const resolvedPasswordHash = isLegacyDefaultAccount
+      ? matchedInit?.passwordHash
+      : u.passwordHash || matchedInit?.passwordHash;
+
+    const hasPassword = Boolean(resolvedPasswordHash);
     return {
       ...u,
       username: resolvedUsername,
+      email: resolvedEmail,
+      passwordHash: resolvedPasswordHash,
       hasPassword,
       isActive: u.isActive !== false,
       customRoleId: u.customRoleId || defaultRole?.id,
@@ -395,8 +420,25 @@ export class AppStorage {
 
     const existingIds = new Set(rawUsers.map(u => u.id));
     const missingInitials = INITIAL_USERS.filter(u => !existingIds.has(u.id) && !deletedIds.has(u.id));
-    const combined = [...rawUsers, ...missingInitials].map(u => this.normalizeUserProfile(u));
-    if (missingInitials.length > 0) {
+    const combined = [...rawUsers, ...missingInitials].map(u => {
+      const normalized = this.normalizeUserProfile(u);
+      const changed =
+        normalized.username !== u.username ||
+        normalized.passwordHash !== u.passwordHash ||
+        normalized.hasPassword !== u.hasPassword;
+      if (changed) {
+        markRecordDirty('staffUsers', normalized.id);
+      }
+      return normalized;
+    });
+
+    const needsPersist =
+      missingInitials.length > 0 ||
+      combined.some((u, idx) => {
+        const raw = rawUsers[idx];
+        return !raw || raw.username !== u.username || raw.passwordHash !== u.passwordHash || raw.hasPassword !== u.hasPassword;
+      });
+    if (needsPersist) {
       saveToStorage(STORAGE_KEYS.USERS, combined);
     }
     return combined;
@@ -596,10 +638,10 @@ export class AppStorage {
     if (!title || title.length < 2 || title.length > 90) {
       return { success: false, error: 'Job title must be between 2 and 90 characters.' };
     }
-    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    if (!/^[a-z0-9._@+-]{3,80}$/.test(username)) {
       return {
         success: false,
-        error: 'Username must be 3 to 32 characters (letters, numbers, dots, underscores, or hyphens).',
+        error: 'Username or email must be 3 to 80 characters (letters, numbers, @, dots, underscores, +, or hyphens).',
       };
     }
 
@@ -662,6 +704,7 @@ export class AppStorage {
       id: existing ? existing.id : `user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
       username,
+      email: username.includes('@') ? username : existing?.email,
       title,
       avatar: existing?.avatar || '',
       passwordHash: nextPasswordHash,
@@ -707,13 +750,17 @@ export class AppStorage {
   ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
     const cleanUsername = usernameInput.trim().replace(/^@+/, '').toLowerCase();
     if (!cleanUsername || !passwordInput) {
-      return { success: false, error: 'Please enter both username and password.' };
+      return { success: false, error: 'Please enter both username/email and password.' };
     }
 
     const users = this.getUsers();
-    const target = users.find(u => u.username.trim().toLowerCase() === cleanUsername);
+    const target = users.find(
+      u =>
+        u.username.trim().toLowerCase() === cleanUsername ||
+        (u.email && u.email.trim().toLowerCase() === cleanUsername)
+    );
     if (!target) {
-      return { success: false, error: 'Invalid username or password.' };
+      return { success: false, error: 'Invalid username/email or password.' };
     }
     if (target.isActive === false) {
       return { success: false, error: 'This account is currently inactive. Contact General Manager or Marketing.' };
@@ -721,7 +768,7 @@ export class AppStorage {
     if (!target.passwordHash) {
       return {
         success: false,
-        error: `No password has been set for @${target.username} yet. Set a password in Roles & Accounts first.`,
+        error: `No password has been set for ${target.username} yet. An authorized manager must set a password in Roles & Accounts first.`,
       };
     }
 
@@ -729,11 +776,11 @@ export class AppStorage {
     if (!matches) {
       this.addAuditLog(
         'Failed Sign-In Attempt',
-        `Rejected invalid password attempt for username @${target.username}.`,
+        `Rejected invalid password attempt for ${target.username}.`,
         'Security',
         target
       );
-      return { success: false, error: 'Invalid username or password.' };
+      return { success: false, error: 'Invalid username/email or password.' };
     }
 
     return { success: true, user: target };
@@ -875,22 +922,46 @@ export class AppStorage {
     return { success: true };
   }
 
-  static getActiveUser(): UserProfile {
-    const user = loadFromStorage<UserProfile | null>(STORAGE_KEYS.ACTIVE_USER, INITIAL_USERS[1]); // Default to Abhishek Kumar (GM)
-    const users = this.getUsers();
-    const activeUsers = users.filter(u => u.isActive !== false);
-    const activeId = user && typeof user === 'object' && typeof user.id === 'string' ? user.id : undefined;
-    return (
-      activeUsers.find(u => u.id === activeId) ||
-      activeUsers.find(u => u.id === 'user_gm') ||
-      activeUsers[0] ||
-      users[0] ||
-      this.normalizeUserProfile(INITIAL_USERS[1])
-    );
+  static clearLegacyActiveUserSession(): void {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(STORAGE_KEYS.ACTIVE_USER);
+      }
+    } catch {
+      // Ignore storage cleanup issues
+    }
   }
 
-  static setActiveUser(user: UserProfile): void {
-    saveToStorage(STORAGE_KEYS.ACTIVE_USER, this.normalizeUserProfile(user));
+  static getAuthenticatedUser(): UserProfile | null {
+    if (!this.sessionUser) return null;
+    const users = this.getUsers();
+    const matched = users.find(u => u.id === this.sessionUser?.id && u.isActive !== false);
+    this.sessionUser = matched || null;
+    return this.sessionUser;
+  }
+
+  static getActiveUser(): UserProfile {
+    const authed = this.getAuthenticatedUser();
+    if (authed) return authed;
+    return {
+      id: 'sys_unauthenticated',
+      name: 'Crystal Plaza Staff',
+      username: 'staff',
+      role: 'fnb_supervisor',
+      title: 'Staff Session',
+      avatar: '',
+      permissions: INITIAL_USERS[2].permissions,
+    };
+  }
+
+  static setActiveUser(user: UserProfile | null): void {
+    this.clearLegacyActiveUserSession();
+    this.sessionUser = user ? this.normalizeUserProfile(user) : null;
+  }
+
+  static clearActiveUser(): void {
+    this.clearLegacyActiveUserSession();
+    this.sessionUser = null;
   }
 
   static getHalls(): BanquetHall[] {

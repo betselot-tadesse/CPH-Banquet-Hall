@@ -339,7 +339,7 @@ service cloud.firestore {
 
       // Bookings Subcollection (Live + Manual Historical Banquet Sales)
       match /bookings/{bookingId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(bookingId) &&
           isValidBooking(incoming()) &&
@@ -390,7 +390,7 @@ service cloud.firestore {
 
       // Marketing Reports & Historical Monthly Ledger
       match /marketingReports/{reportId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(reportId) &&
           isValidMarketingReport(incoming()) &&
@@ -417,7 +417,7 @@ service cloud.firestore {
 
       // Banquet Leads
       match /banquetLeads/{leadId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(leadId) &&
           isValidBanquetLead(incoming()) &&
@@ -443,7 +443,7 @@ service cloud.firestore {
 
       // Raw Ingredients
       match /ingredients/{ingredientId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(ingredientId) &&
           isValidIngredient(incoming()) &&
@@ -470,7 +470,7 @@ service cloud.firestore {
 
       // Recipes
       match /recipes/{recipeId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recipeId) &&
           isValidRecipe(incoming()) &&
@@ -496,7 +496,7 @@ service cloud.firestore {
 
       // Invoices
       match /invoices/{invoiceId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(invoiceId) &&
           isValidInvoice(incoming()) &&
@@ -525,7 +525,7 @@ service cloud.firestore {
 
       // Staff Users (PII & password hashes - strictly workspace owner only)
       match /staffUsers/{staffId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(staffId) &&
           isValidStaffUser(incoming()) &&
@@ -550,7 +550,7 @@ service cloud.firestore {
 
       // Role Definitions
       match /roles/{roleId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(roleId) &&
           isValidRoleDef(incoming()) &&
@@ -574,7 +574,7 @@ service cloud.firestore {
 
       // Deleted Record Tombstones
       match /deletedRecords/{recordId} {
-        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && existing().ownerId == request.auth.uid;
+        allow get: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) && isWorkspaceOwner(workspaceId) && (resource == null || existing().ownerId == request.auth.uid);
         allow list: if isSignedIn() && isVerifiedUser() && request.auth.uid == workspaceId && existing().ownerId == request.auth.uid;
         allow create: if isSignedIn() && isVerifiedUser() && isValidId(workspaceId) && isValidId(recordId) &&
           isValidDeletedRecord(incoming()) &&

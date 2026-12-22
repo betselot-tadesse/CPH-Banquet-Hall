@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -212,6 +213,11 @@ export function parseFriendlySyncError(error: unknown): string {
 // Track existing Firestore createdAt Timestamps so updates always preserve createdAt == existing().createdAt
 const createdAtCache = new Map<string, Timestamp>();
 let workspaceEnsuredUid: string | null = null;
+let localWriteCooldownUntil = 0;
+
+function markLocalCloudWrite(): void {
+  localWriteCooldownUntil = Date.now() + 2000;
+}
 
 function sanitizeDocId(raw: string): string {
   const cleaned = String(raw || '')
@@ -372,7 +378,8 @@ async function upsertDocWithTimestamp(
   syncCollection: SyncCollectionName,
   collectionPath: string,
   docId: string,
-  payloadBuilder: (uid: string, createdAtValue: unknown) => Record<string, unknown>
+  payloadBuilder: (uid: string, createdAtValue: unknown) => Record<string, unknown>,
+  options?: { knownCreate?: boolean }
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.uid || !user.emailVerified) return;
@@ -386,7 +393,7 @@ async function upsertDocWithTimestamp(
   const ref = doc(db, collectionPath, safeId);
 
   let existingCreatedAt = createdAtCache.get(fullPath);
-  if (!existingCreatedAt) {
+  if (!existingCreatedAt && !options?.knownCreate) {
     try {
       const snap = await getDoc(ref);
       if (snap.exists()) {
@@ -425,6 +432,7 @@ async function upsertDocWithTimestamp(
   });
 
   try {
+    markLocalCloudWrite();
     await setDoc(ref, sanitized);
     clearRecordDirty(syncCollection, docId);
     emitCloudEvent({ type: 'synced', syncedAt: new Date().toISOString() });
@@ -444,6 +452,7 @@ async function deleteDocIfExists(collectionPath: string, docId: string): Promise
   const safeId = sanitizeDocId(docId);
   const fullPath = `${collectionPath}/${safeId}`;
   try {
+    markLocalCloudWrite();
     await deleteDoc(doc(db, collectionPath, safeId));
     createdAtCache.delete(fullPath);
     emitCloudEvent({ type: 'synced', syncedAt: new Date().toISOString() });
@@ -781,13 +790,17 @@ function serializeRoleDef(r: RoleDefinition, uid: string, createdAtField: unknow
 // INDIVIDUAL PUSH / DELETE HELPERS (always mark dirty locally, clear on cloud success)
 // =========================================================================
 
-export async function pushBookingToCloud(booking: BookingEvent): Promise<void> {
+export async function pushBookingToCloud(booking: BookingEvent, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('bookings', booking.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('bookings', `workspaces/${uid}/bookings`, booking.id, (ownerId, cAt) =>
-    serializeBooking(booking, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'bookings',
+    `workspaces/${uid}/bookings`,
+    booking.id,
+    (ownerId, cAt) => serializeBooking(booking, ownerId, cAt),
+    options
   );
 }
 
@@ -799,13 +812,17 @@ export async function deleteBookingFromCloud(bookingId: string): Promise<void> {
   await deleteDocIfExists(`workspaces/${uid}/bookings`, bookingId);
 }
 
-export async function pushMarketingReportToCloud(report: MetaAdMonthlyReport): Promise<void> {
+export async function pushMarketingReportToCloud(report: MetaAdMonthlyReport, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('marketingReports', report.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('marketingReports', `workspaces/${uid}/marketingReports`, report.id, (ownerId, cAt) =>
-    serializeMarketingReport(report, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'marketingReports',
+    `workspaces/${uid}/marketingReports`,
+    report.id,
+    (ownerId, cAt) => serializeMarketingReport(report, ownerId, cAt),
+    options
   );
 }
 
@@ -817,13 +834,17 @@ export async function deleteMarketingReportFromCloud(reportId: string): Promise<
   await deleteDocIfExists(`workspaces/${uid}/marketingReports`, reportId);
 }
 
-export async function pushLeadToCloud(lead: BanquetLead): Promise<void> {
+export async function pushLeadToCloud(lead: BanquetLead, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('banquetLeads', lead.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('banquetLeads', `workspaces/${uid}/banquetLeads`, lead.id, (ownerId, cAt) =>
-    serializeBanquetLead(lead, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'banquetLeads',
+    `workspaces/${uid}/banquetLeads`,
+    lead.id,
+    (ownerId, cAt) => serializeBanquetLead(lead, ownerId, cAt),
+    options
   );
 }
 
@@ -835,13 +856,17 @@ export async function deleteLeadFromCloud(leadId: string): Promise<void> {
   await deleteDocIfExists(`workspaces/${uid}/banquetLeads`, leadId);
 }
 
-export async function pushIngredientToCloud(ingredient: RawIngredient): Promise<void> {
+export async function pushIngredientToCloud(ingredient: RawIngredient, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('ingredients', ingredient.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('ingredients', `workspaces/${uid}/ingredients`, ingredient.id, (ownerId, cAt) =>
-    serializeIngredient(ingredient, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'ingredients',
+    `workspaces/${uid}/ingredients`,
+    ingredient.id,
+    (ownerId, cAt) => serializeIngredient(ingredient, ownerId, cAt),
+    options
   );
 }
 
@@ -853,13 +878,17 @@ export async function deleteIngredientFromCloud(ingredientId: string): Promise<v
   await deleteDocIfExists(`workspaces/${uid}/ingredients`, ingredientId);
 }
 
-export async function pushRecipeToCloud(recipe: RecipeMenuItem): Promise<void> {
+export async function pushRecipeToCloud(recipe: RecipeMenuItem, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('recipes', recipe.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('recipes', `workspaces/${uid}/recipes`, recipe.id, (ownerId, cAt) =>
-    serializeRecipe(recipe, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'recipes',
+    `workspaces/${uid}/recipes`,
+    recipe.id,
+    (ownerId, cAt) => serializeRecipe(recipe, ownerId, cAt),
+    options
   );
 }
 
@@ -871,13 +900,17 @@ export async function deleteRecipeFromCloud(recipeId: string): Promise<void> {
   await deleteDocIfExists(`workspaces/${uid}/recipes`, recipeId);
 }
 
-export async function pushInvoiceToCloud(invoice: Invoice): Promise<void> {
+export async function pushInvoiceToCloud(invoice: Invoice, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('invoices', invoice.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('invoices', `workspaces/${uid}/invoices`, invoice.id, (ownerId, cAt) =>
-    serializeInvoice(invoice, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'invoices',
+    `workspaces/${uid}/invoices`,
+    invoice.id,
+    (ownerId, cAt) => serializeInvoice(invoice, ownerId, cAt),
+    options
   );
 }
 
@@ -889,13 +922,17 @@ export async function deleteInvoiceFromCloud(invoiceId: string): Promise<void> {
   await deleteDocIfExists(`workspaces/${uid}/invoices`, invoiceId);
 }
 
-export async function pushStaffUserToCloud(staffUser: UserProfile): Promise<void> {
+export async function pushStaffUserToCloud(staffUser: UserProfile, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('staffUsers', staffUser.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('staffUsers', `workspaces/${uid}/staffUsers`, staffUser.id, (ownerId, cAt) =>
-    serializeStaffUser(staffUser, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'staffUsers',
+    `workspaces/${uid}/staffUsers`,
+    staffUser.id,
+    (ownerId, cAt) => serializeStaffUser(staffUser, ownerId, cAt),
+    options
   );
 }
 
@@ -907,13 +944,17 @@ export async function deleteStaffUserFromCloud(staffId: string): Promise<void> {
   await deleteDocIfExists(`workspaces/${uid}/staffUsers`, staffId);
 }
 
-export async function pushRoleToCloud(roleDef: RoleDefinition): Promise<void> {
+export async function pushRoleToCloud(roleDef: RoleDefinition, options?: { knownCreate?: boolean }): Promise<void> {
   markRecordDirty('roles', roleDef.id);
   const user = auth.currentUser;
   if (!user?.uid || !user.emailVerified) return;
   const uid = sanitizeDocId(user.uid);
-  await upsertDocWithTimestamp('roles', `workspaces/${uid}/roles`, roleDef.id, (ownerId, cAt) =>
-    serializeRoleDef(roleDef, ownerId, cAt)
+  await upsertDocWithTimestamp(
+    'roles',
+    `workspaces/${uid}/roles`,
+    roleDef.id,
+    (ownerId, cAt) => serializeRoleDef(roleDef, ownerId, cAt),
+    options
   );
 }
 
@@ -1057,10 +1098,11 @@ function mergeById<T extends { id: string }>(
   cloudList: T[],
   tombstoneSet: Set<string>,
   keyFn?: (item: T) => string
-): { merged: T[]; toPush: T[] } {
+): { merged: T[]; toPush: T[]; newCreateIds: Set<string> } {
   const dirtyIds = getDirtyIdSet(collectionName);
   const cloudMap = new Map<string, T>();
   const cloudSecondaryMap = new Map<string, T>();
+  const isCompleteCloudSnapshot = cloudList.length < 500;
 
   for (const c of cloudList) {
     if (tombstoneSet.has(c.id)) continue;
@@ -1073,6 +1115,7 @@ function mergeById<T extends { id: string }>(
 
   const mergedMap = new Map<string, T>();
   const toPush: T[] = [];
+  const newCreateIds = new Set<string>();
 
   // Start with all non-tombstoned cloud items
   for (const c of cloudMap.values()) {
@@ -1092,6 +1135,9 @@ function mergeById<T extends { id: string }>(
     if (!cloudMatch) {
       mergedMap.set(l.id, l);
       toPush.push(l);
+      if (isCompleteCloudSnapshot) {
+        newCreateIds.add(l.id);
+      }
       continue;
     }
 
@@ -1108,7 +1154,7 @@ function mergeById<T extends { id: string }>(
     }
   }
 
-  return { merged: Array.from(mergedMap.values()), toPush };
+  return { merged: Array.from(mergedMap.values()), toPush, newCreateIds };
 }
 
 export async function syncWorkspaceWithCloud(
@@ -1226,14 +1272,14 @@ export async function syncWorkspaceWithCloud(
 
   // 4. Push local-only and newer/dirty local records up to cloud vault
   await Promise.all([
-    ...bookingsRes.toPush.map((b) => pushBookingToCloud(b)),
-    ...reportsRes.toPush.map((r) => pushMarketingReportToCloud(r)),
-    ...leadsRes.toPush.map((l) => pushLeadToCloud(l)),
-    ...ingredientsRes.toPush.map((i) => pushIngredientToCloud(i)),
-    ...recipesRes.toPush.map((r) => pushRecipeToCloud(r)),
-    ...invoicesRes.toPush.map((inv) => pushInvoiceToCloud(inv)),
-    ...usersRes.toPush.map((u) => pushStaffUserToCloud(u)),
-    ...rolesRes.toPush.map((role) => pushRoleToCloud(role)),
+    ...bookingsRes.toPush.map((b) => pushBookingToCloud(b, { knownCreate: bookingsRes.newCreateIds.has(b.id) })),
+    ...reportsRes.toPush.map((r) => pushMarketingReportToCloud(r, { knownCreate: reportsRes.newCreateIds.has(r.id) })),
+    ...leadsRes.toPush.map((l) => pushLeadToCloud(l, { knownCreate: leadsRes.newCreateIds.has(l.id) })),
+    ...ingredientsRes.toPush.map((i) => pushIngredientToCloud(i, { knownCreate: ingredientsRes.newCreateIds.has(i.id) })),
+    ...recipesRes.toPush.map((r) => pushRecipeToCloud(r, { knownCreate: recipesRes.newCreateIds.has(r.id) })),
+    ...invoicesRes.toPush.map((inv) => pushInvoiceToCloud(inv, { knownCreate: invoicesRes.newCreateIds.has(inv.id) })),
+    ...usersRes.toPush.map((u) => pushStaffUserToCloud(u, { knownCreate: usersRes.newCreateIds.has(u.id) })),
+    ...rolesRes.toPush.map((role) => pushRoleToCloud(role, { knownCreate: rolesRes.newCreateIds.has(role.id) })),
   ]);
 
   // 5. Ensure deleted records are removed from Firestore if any existed
@@ -1284,5 +1330,103 @@ export async function syncWorkspaceWithCloud(
       staffUsers: usersRes.merged.length,
       roles: rolesRes.merged.length,
     },
+  };
+}
+
+const LIVE_SYNC_SUBCOLLECTIONS = [
+  'bookings',
+  'marketingReports',
+  'banquetLeads',
+  'ingredients',
+  'recipes',
+  'invoices',
+  'staffUsers',
+  'roles',
+  'deletedRecords',
+] as const;
+
+export function subscribeWorkspaceCloudChanges(
+  uid: string,
+  onRemoteChange: () => void
+): () => void {
+  const safeUid = sanitizeDocId(uid);
+  let disposed = false;
+  let debounceTimer: number | null = null;
+
+  const scheduleRemoteSync = () => {
+    if (disposed) return;
+    if (Date.now() < localWriteCooldownUntil) return;
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+    }
+    debounceTimer = window.setTimeout(() => {
+      debounceTimer = null;
+      if (!disposed) {
+        onRemoteChange();
+      }
+    }, 1000);
+  };
+
+  const unsubscribers: Array<() => void> = [];
+
+  // 1. Root workspace metadata listener (monthlyRevenueGoal, etc.)
+  let rootInitialized = false;
+  const rootRef = doc(db, 'workspaces', safeUid);
+  unsubscribers.push(
+    onSnapshot(
+      rootRef,
+      (snap) => {
+        if (!rootInitialized) {
+          rootInitialized = true;
+          return;
+        }
+        if (snap.metadata?.hasPendingWrites) return;
+        scheduleRemoteSync();
+      },
+      (error) => {
+        emitCloudEvent({ type: 'error', error: parseFriendlySyncError(error) });
+      }
+    )
+  );
+
+  // 2. Bounded subcollection listeners (skip initial snapshot + local pending writes)
+  for (const sub of LIVE_SYNC_SUBCOLLECTIONS) {
+    let colInitialized = false;
+    const colQuery = query(
+      collection(db, `workspaces/${safeUid}/${sub}`),
+      where('ownerId', '==', safeUid),
+      limit(500)
+    );
+    unsubscribers.push(
+      onSnapshot(
+        colQuery,
+        (snap) => {
+          if (!colInitialized) {
+            colInitialized = true;
+            return;
+          }
+          if (snap.metadata?.hasPendingWrites) return;
+          scheduleRemoteSync();
+        },
+        (error) => {
+          emitCloudEvent({ type: 'error', error: parseFriendlySyncError(error) });
+        }
+      )
+    );
+  }
+
+  return () => {
+    disposed = true;
+    if (debounceTimer !== null) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    unsubscribers.forEach((unsub) => {
+      try {
+        unsub();
+      } catch {
+        // Ignore unsubscribe cleanup issues
+      }
+    });
   };
 }

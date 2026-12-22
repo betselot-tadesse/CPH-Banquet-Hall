@@ -25,6 +25,9 @@ import { AppStorage } from './services/storage';
 import {
   auth,
   formatFirebaseAuthError,
+  getCurrentHostname,
+  getFirebaseAuthSettingsUrl,
+  isUnauthorizedDomainError,
   signInWithGoogleVault,
   signOutGoogleVault,
 } from './firebase';
@@ -34,6 +37,7 @@ import {
   parseFriendlySyncError,
   resetWorkspaceSyncCache,
   subscribeCloudSyncEvents,
+  subscribeWorkspaceCloudChanges,
   syncWorkspaceWithCloud,
 } from './services/firestoreSync';
 import {
@@ -61,6 +65,7 @@ import { GmBoardPackPdfModal } from './components/GmBoardPackPdfModal';
 import { RoomServiceCostingManager } from './components/RoomServiceCostingManager';
 import { RoleAccountManager } from './components/RoleAccountManager';
 import { DataManagementTab } from './components/DataManagementTab';
+import { StaffLoginGate } from './components/StaffLoginGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { 
   Building2, 
@@ -85,12 +90,18 @@ import {
   LogIn,
   LogOut,
   AlertCircle,
+  Copy,
+  Check,
+  ExternalLink,
   X 
 } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
-  const [currentUser, setCurrentUser] = useState<UserProfile>(AppStorage.getActiveUser());
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    AppStorage.clearLegacyActiveUserSession();
+    return AppStorage.getAuthenticatedUser();
+  });
   const [allUsers, setAllUsers] = useState<UserProfile[]>(AppStorage.getUsers());
   const [halls, setHalls] = useState<BanquetHall[]>(AppStorage.getHalls());
   const [ingredients, setIngredients] = useState<RawIngredient[]>(AppStorage.getIngredients());
@@ -129,7 +140,11 @@ export default function App() {
   const [cloudPopoverOpen, setCloudPopoverOpen] = useState<boolean>(false);
   const [cloudAuthBusy, setCloudAuthBusy] = useState<boolean>(false);
   const [cloudFeedback, setCloudFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState<boolean>(false);
   const headerMergeInputRef = useRef<HTMLInputElement | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+  const syncQueuedRef = useRef<boolean>(false);
+  const lastSyncCompletedAtRef = useRef<number>(0);
 
   // Global branch filter
   const [selectedBranch, setSelectedBranch] = useState<HotelBranch | 'All'>('CPH1');
@@ -163,8 +178,18 @@ export default function App() {
   };
 
   const refreshAllState = useCallback(() => {
-    setCurrentUser(AppStorage.getActiveUser());
-    setAllUsers(AppStorage.getUsers());
+    const latestUsers = AppStorage.getUsers();
+    setAllUsers(latestUsers);
+    setCurrentUser((prev) => {
+      if (!prev) return null;
+      const matched = latestUsers.find((u) => u.id === prev.id);
+      if (!matched || matched.isActive === false) {
+        AppStorage.clearActiveUser();
+        return null;
+      }
+      AppStorage.setActiveUser(matched);
+      return matched;
+    });
     setHalls(AppStorage.getHalls());
     setIngredients(AppStorage.getIngredients());
     setRecipes(AppStorage.getRecipes());
@@ -192,6 +217,12 @@ export default function App() {
       return;
     }
 
+    if (syncInFlightRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+
+    syncInFlightRef.current = true;
     setCloudStatus((prev) => ({
       ...prev,
       connected: true,
@@ -253,13 +284,30 @@ export default function App() {
         lastError: friendly,
         pendingCount: getPendingSyncCount(),
       }));
+    } finally {
+      lastSyncCompletedAtRef.current = Date.now();
+      syncInFlightRef.current = false;
+      if (syncQueuedRef.current) {
+        syncQueuedRef.current = false;
+        void runCloudSync();
+      }
     }
   }, [refreshAllState]);
 
   useEffect(() => {
+    let unsubscribeLiveCloud: (() => void) | null = null;
+
     const unsubscribeAuth = onAuthStateChanged(auth, (fbUser) => {
+      if (unsubscribeLiveCloud) {
+        unsubscribeLiveCloud();
+        unsubscribeLiveCloud = null;
+      }
+
       if (fbUser && fbUser.emailVerified) {
         void runCloudSync();
+        unsubscribeLiveCloud = subscribeWorkspaceCloudChanges(fbUser.uid, () => {
+          void runCloudSync();
+        });
       } else {
         resetWorkspaceSyncCache();
         setCloudStatus((prev) => ({
@@ -272,6 +320,18 @@ export default function App() {
         }));
       }
     });
+
+    const triggerFocusSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const fbUser = auth.currentUser;
+      if (!fbUser || !fbUser.emailVerified) return;
+      if (Date.now() - lastSyncCompletedAtRef.current < 5000) return;
+      void runCloudSync();
+    };
+
+    window.addEventListener('focus', triggerFocusSync);
+    document.addEventListener('visibilitychange', triggerFocusSync);
+
     const unsubscribeEvents = subscribeCloudSyncEvents((evt) => {
       setCloudStatus((prev) => ({
         ...prev,
@@ -280,7 +340,11 @@ export default function App() {
         lastSyncedAt: evt.type === 'synced' && evt.syncedAt ? evt.syncedAt : prev.lastSyncedAt,
       }));
     });
+
     return () => {
+      if (unsubscribeLiveCloud) unsubscribeLiveCloud();
+      window.removeEventListener('focus', triggerFocusSync);
+      document.removeEventListener('visibilitychange', triggerFocusSync);
       unsubscribeAuth();
       unsubscribeEvents();
     };
@@ -371,6 +435,7 @@ export default function App() {
   const { todayStr, todayDisplayStr } = getLiveTodayInfo();
 
   const relevantNotifications = notifications.filter(n => {
+    if (!currentUser) return false;
     if (n.bookingId && ['chef_action_required', 'chef_finished'].includes(n.type || '')) {
       const linkedBooking = bookings.find(b => b.id === n.bookingId);
       if (linkedBooking && !linkedBooking.hasFoodFromHotel) {
@@ -424,15 +489,34 @@ export default function App() {
     }
 
     AppStorage.addAuditLog(
-      'User Switched Role Profile',
-      `Switched active session to ${user.name} (${(user.customRoleName || user.role).toUpperCase()})`,
+      'Staff Signed In',
+      `Authenticated session for ${user.name} (${(user.customRoleName || user.role).toUpperCase()})`,
       'Security',
       user
     );
     setAuditLogs(AppStorage.getAuditLogs());
   };
 
+  const handleSignOut = () => {
+    if (currentUser) {
+      AppStorage.addAuditLog(
+        'Staff Signed Out',
+        `Signed out session for ${currentUser.name} (${currentUser.username})`,
+        'Security',
+        currentUser
+      );
+      setAuditLogs(AppStorage.getAuditLogs());
+    }
+    AppStorage.clearActiveUser();
+    setCurrentUser(null);
+    setMobileOpen(false);
+    setNotificationsOpen(false);
+    setCloudPopoverOpen(false);
+    setActiveTab('dashboard');
+  };
+
   const handleSaveBooking = (newBooking: BookingEvent) => {
+    if (!currentUser) return;
     const nextList = AppStorage.saveBookingRecord(newBooking);
     setBookings(nextList);
     AppStorage.addAuditLog(
@@ -453,6 +537,7 @@ export default function App() {
   };
 
   const handleUpdateBooking = (updatedBooking: BookingEvent) => {
+    if (!currentUser) return;
     const existingTarget = bookings.find(b => b.id === updatedBooking.id);
     if (
       existingTarget &&
@@ -525,6 +610,7 @@ export default function App() {
   };
 
   const handleDeleteBooking = (bookingId: string) => {
+    if (!currentUser) return;
     const target = bookings.find(b => b.id === bookingId);
     const updated = AppStorage.deleteBookingRecord(bookingId, currentUser);
     setBookings(updated);
@@ -544,6 +630,7 @@ export default function App() {
     nextCompleted: boolean,
     mergedChecklist: EventChecklistItem[]
   ) => {
+    if (!currentUser) return;
     const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (target) {
       const nextList = AppStorage.saveBookingRecord({
@@ -567,6 +654,7 @@ export default function App() {
     newItem: EventChecklistItem,
     mergedChecklist: EventChecklistItem[]
   ) => {
+    if (!currentUser) return;
     const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (target) {
       const nextList = AppStorage.saveBookingRecord({
@@ -586,6 +674,7 @@ export default function App() {
   };
 
   const handleConfirmFnbFinalReadiness = (bookingId: string) => {
+    if (!currentUser) return;
     const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (!target) return;
 
@@ -611,6 +700,7 @@ export default function App() {
   };
 
   const handleConfirmPartyEnded = (bookingId: string) => {
+    if (!currentUser) return;
     const target = AppStorage.getBookings().find(b => b.id === bookingId);
     if (!target) return;
     const { todayStr: liveToday } = getLiveTodayInfo();
@@ -689,7 +779,7 @@ export default function App() {
   };
 
   const handleSaveRecipe = (newRecipe: RecipeMenuItem) => {
-    if (currentUser.role !== 'executive_chef') {
+    if (!currentUser || currentUser.role !== 'executive_chef') {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to create or edit recipes and ingredients.');
       return;
     }
@@ -705,7 +795,7 @@ export default function App() {
   };
 
   const handleUpdateIngredient = (updatedIngredient: RawIngredient) => {
-    if (currentUser.role !== 'executive_chef') {
+    if (!currentUser || currentUser.role !== 'executive_chef') {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to adjust ingredient inventory.');
       return;
     }
@@ -721,7 +811,7 @@ export default function App() {
   };
 
   const handleAddIngredient = (newIngredient: RawIngredient) => {
-    if (currentUser.role !== 'executive_chef') {
+    if (!currentUser || currentUser.role !== 'executive_chef') {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to enter raw ingredients.');
       return;
     }
@@ -737,7 +827,7 @@ export default function App() {
   };
 
   const handleSaveChefUsage = (bookingId: string, logs: ChefUsageItem[], actualCost: number, notes: string) => {
-    if (currentUser.role !== 'executive_chef') {
+    if (!currentUser || currentUser.role !== 'executive_chef') {
       alert('Permission Denied: Only Executive Chef Karim Zayani can enter ingredient usage.');
       return;
     }
@@ -790,6 +880,7 @@ export default function App() {
     chefNotes: string,
     arunNotes: string
   ) => {
+    if (!currentUser) return;
     // RULE: Only Executive Chef can enter ingredients or forward party kitchen quantities
     if (status === 'forwarded_to_accounts' && currentUser.role !== 'executive_chef') {
       alert('Permission Denied: Only Executive Chef Karim Zayani has the privilege to enter ingredients and quantities.');
@@ -931,7 +1022,7 @@ export default function App() {
   };
 
   const handleSaveHallOnlyCosting = (bookingId: string, payload: HallOnlyCostingPayload) => {
-    if (currentUser.role !== 'accounts_executive' && currentUser.role !== 'general_manager') {
+    if (!currentUser || (currentUser.role !== 'accounts_executive' && currentUser.role !== 'general_manager')) {
       alert('Permission Denied: Only Accounts Executive can finalize Hall-Only fixed and additional costing.');
       return;
     }
@@ -1027,6 +1118,7 @@ export default function App() {
   };
 
   const handleSaveInvoice = (invoice: Invoice) => {
+    if (!currentUser) return;
     AppStorage.saveInvoiceRecord(invoice);
     setInvoices(AppStorage.getInvoices());
 
@@ -1040,6 +1132,7 @@ export default function App() {
   };
 
   const handleUpdatePaymentStatus = (invoiceId: string, status: Invoice['status'], depositPaid: number) => {
+    if (!currentUser) return;
     const nowIso = new Date().toISOString();
     const inv = AppStorage.getInvoices().find(i => i.id === invoiceId);
     if (inv) {
@@ -1083,6 +1176,7 @@ export default function App() {
   };
 
   const handleSaveMarketingReport = (report: MetaAdMonthlyReport) => {
+    if (!currentUser) return;
     AppStorage.saveMarketingReport(report);
     const updated = AppStorage.getMarketingReports();
     setMarketingReports(updated);
@@ -1096,6 +1190,7 @@ export default function App() {
   };
 
   const handleSaveMarketingReportsBatch = (reportsToSave: MetaAdMonthlyReport[], metaSummary: string) => {
+    if (!currentUser) return;
     reportsToSave.forEach(rep => {
       AppStorage.saveMarketingReport(rep);
     });
@@ -1111,6 +1206,7 @@ export default function App() {
   };
 
   const handleRestoreMarketingReports = (snapshot: MetaAdMonthlyReport[]) => {
+    if (!currentUser) return;
     AppStorage.setMarketingReports(snapshot);
     setMarketingReports(AppStorage.getMarketingReports());
     AppStorage.addAuditLog(
@@ -1127,6 +1223,20 @@ export default function App() {
     ? bookings 
     : bookings.filter(b => b.branch === selectedBranch);
 
+  if (!currentUser) {
+    return (
+      <ErrorBoundary>
+        <StaffLoginGate
+          onAuthenticated={handleSwitchUser}
+          cloudStatus={cloudStatus}
+          cloudFeedback={cloudFeedback}
+          cloudAuthBusy={cloudAuthBusy}
+          onConnectCloudVault={handleHeaderCloudSignIn}
+        />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
     <div className="min-h-screen bg-[#CFE5DC] text-[#192A24] font-['Plus_Jakarta_Sans'] p-0 sm:p-4 md:p-6 lg:p-7 flex items-stretch justify-center antialiased">
@@ -1140,6 +1250,7 @@ export default function App() {
           currentUser={currentUser}
           allUsers={allUsers}
           onSwitchUser={handleSwitchUser}
+          onSignOut={handleSignOut}
           lastBackupTime={backups[0]?.timestamp}
           mobileOpen={mobileOpen}
           setMobileOpen={setMobileOpen}
@@ -1279,7 +1390,7 @@ export default function App() {
                         )}
                         <div className="min-w-0">
                           <div className="text-xs font-black text-[#192A24] truncate">
-                            {cloudStatus.connected ? 'Cloud Vault Connected' : 'Local Browser Storage Mode'}
+                            {cloudStatus.connected ? 'Live 2-Way Cloud Sync Active' : 'Local Browser Storage Mode'}
                           </div>
                           <div className="text-[11px] text-[#5A6F66] truncate">
                             {cloudStatus.connected
@@ -1297,26 +1408,66 @@ export default function App() {
                       </button>
                     </div>
 
-                    {!cloudStatus.connected && (
+                    {cloudStatus.connected ? (
+                      <p className="text-[11px] text-[#1D5A43] leading-relaxed bg-emerald-50/80 p-2.5 rounded-xl border border-emerald-200">
+                        Live 2-way Cloud Sync is active. Any records saved on your deployed Vercel site while connected to this Google account stream here automatically.
+                      </p>
+                    ) : (
                       <p className="text-[11px] text-[#3D5A4E] leading-relaxed bg-[#F4F8F6] p-2.5 rounded-xl border border-[#D5E5DE]">
-                        Browser storage is isolated per website address. Connect the same Google account in Cloud Vault across both sites, or use Snapshot Export &amp; Merge below to transfer records immediately.
+                        Browser storage is isolated per website address. Connect the same Google account in Cloud Vault across both sites for live 2-way sync, or use Snapshot Export &amp; Merge below.
                       </p>
                     )}
 
-                    {(cloudStatus.lastError || cloudFeedback) && (
-                      <div
-                        className={`p-2.5 rounded-xl border text-[11px] flex items-start gap-2 ${
-                          cloudFeedback?.type === 'success'
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                            : 'bg-rose-50 border-rose-200 text-rose-900'
-                        }`}
-                      >
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span className="leading-relaxed">
-                          {cloudFeedback?.text || cloudStatus.lastError}
-                        </span>
-                      </div>
-                    )}
+                    {(cloudStatus.lastError || cloudFeedback) && (() => {
+                      const activeMessage = cloudFeedback?.text || cloudStatus.lastError || '';
+                      const isSuccess = cloudFeedback?.type === 'success';
+                      const showAuthDomainHelp = !isSuccess && isUnauthorizedDomainError(activeMessage);
+                      const hostName = getCurrentHostname();
+                      return (
+                        <div
+                          className={`p-2.5 rounded-xl border text-[11px] space-y-2 ${
+                            isSuccess
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : 'bg-rose-50 border-rose-200 text-rose-900'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span className="leading-relaxed">{activeMessage}</span>
+                          </div>
+                          {showAuthDomainHelp && (
+                            <div className="pl-5 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(hostName);
+                                    setCopiedDomain(true);
+                                    window.setTimeout(() => setCopiedDomain(false), 2500);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-white border border-rose-200 text-rose-900 font-bold text-[10px] inline-flex items-center gap-1 hover:bg-rose-100/60 cursor-pointer"
+                                >
+                                  {copiedDomain ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
+                                  <span>{copiedDomain ? 'Copied!' : `Copy "${hostName}"`}</span>
+                                </button>
+                                <a
+                                  href={getFirebaseAuthSettingsUrl()}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 rounded-lg bg-rose-900 text-white font-bold text-[10px] inline-flex items-center gap-1 hover:bg-rose-800"
+                                >
+                                  <span>Open Firebase Auth</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                              <p className="text-[10px] text-rose-800/90 leading-snug">
+                                If Console edits are locked (Starter Tier), upgrade the project in Google Cloud Console or use the AI Studio live app URL / Export &amp; Merge Snapshot below.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="flex items-center gap-2">
                       {cloudStatus.connected ? (

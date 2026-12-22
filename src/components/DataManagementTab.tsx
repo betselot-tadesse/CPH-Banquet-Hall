@@ -24,6 +24,9 @@ import {
   LogIn,
   Building2,
   GitMerge,
+  Copy,
+  Check,
+  ExternalLink,
 } from 'lucide-react';
 import {
   BanquetHall,
@@ -39,7 +42,14 @@ import {
 } from '../types';
 import { AppStorage } from '../services/storage';
 import { CloudSyncStatus, DeletedTombstone, SyncCollectionName } from '../services/firestoreSync';
-import { formatFirebaseAuthError, signInWithGoogleVault, signOutGoogleVault } from '../firebase';
+import {
+  formatFirebaseAuthError,
+  getCurrentHostname,
+  getFirebaseAuthSettingsUrl,
+  isUnauthorizedDomainError,
+  signInWithGoogleVault,
+  signOutGoogleVault,
+} from '../firebase';
 import {
   calculateEventFinancials,
   formatCurrency,
@@ -111,6 +121,7 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mergeFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -599,12 +610,12 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
                 )}
                 <div>
                   <div className="text-xs font-extrabold text-white">
-                    {cloudStatus.connected ? 'Cloud Vault Connected' : 'Local Storage Active (Connect Cloud)'}
+                    {cloudStatus.connected ? 'Live 2-Way Cloud Sync Active' : 'Local Storage Active (Connect Cloud)'}
                   </div>
                   <div className="text-[11px] text-emerald-100/80 truncate max-w-[200px]">
                     {cloudStatus.connected
                       ? cloudStatus.email || 'Authenticated Google Account'
-                      : 'Connect Google to keep data across browsers & deployments'}
+                      : 'Connect Google to keep data synced across AI Studio & deployed site'}
                   </div>
                 </div>
               </div>
@@ -655,6 +666,27 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
               )}
             </div>
 
+            {!cloudStatus.connected && (
+              <div className="pt-2 border-t border-white/15 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportSnapshot}
+                  className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Snapshot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mergeFileInputRef.current?.click()}
+                  className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <GitMerge className="w-3.5 h-3.5" />
+                  <span>Merge Snapshot</span>
+                </button>
+              </div>
+            )}
+
             {cloudStatus.lastSyncedAt && (
               <div className="flex items-center justify-between text-[10px] text-emerald-100/80 tabular-nums">
                 <span>
@@ -672,27 +704,70 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
         </div>
       </div>
 
+      {/* Persistent hidden file inputs so Export/Merge work from both hero card and Backup section */}
+      <input
+        ref={mergeFileInputRef}
+        type="file"
+        accept=".json,.enc.json"
+        onChange={handleMergeSnapshot}
+        className="hidden"
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,.enc.json"
+        onChange={handleImportSnapshot}
+        className="hidden"
+      />
+
       {/* Status Banner */}
       {statusBanner && (
         <div
-          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 ${
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
             statusBanner.type === 'success'
               ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
               : 'bg-rose-50 border-rose-300 text-rose-900'
           }`}
         >
-          <div className="flex items-center gap-2">
-            {statusBanner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              {statusBanner.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{statusBanner.text}</span>
+            </div>
+            {statusBanner.type === 'error' && isUnauthorizedDomainError(statusBanner.text) && (
+              <div className="flex flex-wrap items-center gap-2 pl-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(getCurrentHostname());
+                    setCopiedHost(true);
+                    window.setTimeout(() => setCopiedHost(false), 2500);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-900 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-rose-100/50"
+                >
+                  {copiedHost ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedHost ? 'Copied!' : `Copy "${getCurrentHostname()}"`}</span>
+                </button>
+                <a
+                  href={getFirebaseAuthSettingsUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-rose-900 text-white text-[11px] font-bold inline-flex items-center gap-1 hover:bg-rose-800"
+                >
+                  <span>Open Firebase Auth Settings</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             )}
-            <span>{statusBanner.text}</span>
           </div>
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="text-[11px] underline opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+            className="text-[11px] underline opacity-75 hover:opacity-100 cursor-pointer shrink-0 self-end sm:self-center"
           >
             Dismiss
           </button>
@@ -1848,20 +1923,6 @@ export const DataManagementTab: React.FC<DataManagementTabProps> = ({
                 <Upload className="w-4 h-4" />
                 <span>Restore (Replace All)</span>
               </button>
-              <input
-                ref={mergeFileInputRef}
-                type="file"
-                accept=".json,.enc.json"
-                onChange={handleMergeSnapshot}
-                className="hidden"
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,.enc.json"
-                onChange={handleImportSnapshot}
-                className="hidden"
-              />
             </div>
           </div>
 

@@ -25,6 +25,8 @@ import {
   EyeOff,
   AlertCircle,
   Database,
+  Mail,
+  Lock,
 } from 'lucide-react';
 import { UserProfile, UserRole, BookingEvent, MetaAdMonthlyReport } from '../types';
 import { AppStorage } from '../services/storage';
@@ -41,6 +43,7 @@ interface NavbarProps {
   currentUser: UserProfile;
   allUsers: UserProfile[];
   onSwitchUser: (user: UserProfile) => void;
+  onSignOut: () => void;
   bookings?: BookingEvent[];
   marketingReports?: MetaAdMonthlyReport[];
   lastBackupTime?: string;
@@ -53,8 +56,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   currentUser,
-  allUsers,
+  allUsers: _allUsers,
   onSwitchUser,
+  onSignOut,
   bookings = [],
   marketingReports = [],
   mobileOpen = false,
@@ -310,22 +314,10 @@ export const Navbar: React.FC<NavbarProps> = ({
     return true;
   });
 
-  const getRoleBadgeColor = (role: UserRole) => {
-    switch (role) {
-      case 'general_manager':
-        return 'bg-emerald-100 text-[#236B50] border-emerald-300';
-      case 'marketing_executive':
-        return 'bg-teal-100 text-teal-900 border-teal-300';
-      case 'executive_chef':
-        return 'bg-amber-100 text-amber-900 border-amber-300';
-      case 'banquet_manager':
-      case 'fnb_supervisor':
-        return 'bg-blue-100 text-blue-900 border-blue-300';
-      case 'accounts_executive':
-        return 'bg-purple-100 text-purple-900 border-purple-300';
-      default:
-        return 'bg-slate-100 text-slate-800 border-slate-300';
-    }
+  const formatHandle = (username?: string) => {
+    const clean = (username || '').trim();
+    if (!clean) return 'staff';
+    return clean.includes('@') ? clean : `@${clean}`;
   };
 
   const navContent = (
@@ -394,24 +386,38 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
       </div>
 
-      {/* Bottom Profile & Switch Role / Logout Pill Button */}
-      <div className="pt-6 border-t border-white/10 space-y-3">
+      {/* Bottom Profile & Switch Account / Sign Out Buttons */}
+      <div className="pt-6 border-t border-white/10 space-y-2.5">
         {/* Active staff summary */}
         <div className="px-2">
-          <div className="text-[10px] text-[#A5D1C1] font-medium uppercase tracking-wider">Active Staff</div>
+          <div className="text-[10px] text-[#A5D1C1] font-medium uppercase tracking-wider">Signed In Staff</div>
           <div className="font-bold text-xs text-white truncate">{currentUser.name}</div>
           <div className="text-[10px] text-[#CBE7DC] truncate">
-            @{currentUser.username} · {currentUser.customRoleName ? `${currentUser.customRoleName} · ` : ''}{currentUser.title}
+            {formatHandle(currentUser.username)} · {currentUser.customRoleName ? `${currentUser.customRoleName} · ` : ''}{currentUser.title}
           </div>
         </div>
 
-        {/* White pill button: Switch Role / Sign In */}
+        {/* White pill button: Switch Account (Password Required) */}
         <button
           onClick={openRoleModal}
           className="w-full py-2.5 px-4 rounded-full bg-white text-[#236B50] hover:bg-[#F0F7F4] active:scale-98 transition-all flex items-center justify-center space-x-2 text-xs font-bold shadow-md cursor-pointer"
         >
-          <LogOut className="w-3.5 h-3.5 rotate-180" />
-          <span>Sign In / Switch Role</span>
+          <KeyRound className="w-3.5 h-3.5" />
+          <span>Switch Account</span>
+        </button>
+
+        {/* Sign Out button */}
+        <button
+          type="button"
+          onClick={() => {
+            setRoleModalOpen(false);
+            setMobileOpen(false);
+            onSignOut();
+          }}
+          className="w-full py-2 px-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all flex items-center justify-center space-x-2 text-xs font-bold cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
         </button>
       </div>
     </div>
@@ -725,7 +731,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
       </nav>
 
-      {/* Role Switcher Modal */}
+      {/* Password-Protected Account Switch Modal */}
       {roleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-2xl border border-[#D5E5DE]">
@@ -735,28 +741,28 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <UserCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-[#192A24] text-sm sm:text-base">Staff Sign In &amp; Role Switcher</h3>
-                  <p className="text-[11px] text-[#6E8279]">Sign in with username &amp; password or choose a staff profile</p>
+                  <h3 className="font-extrabold text-[#192A24] text-sm sm:text-base">Switch Staff Account</h3>
+                  <p className="text-[11px] text-[#6E8279]">Enter username or email and password to sign in</p>
                 </div>
               </div>
               <button
                 onClick={() => setRoleModalOpen(false)}
                 className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[#6E8279] hover:text-[#192A24] p-1 rounded-lg cursor-pointer"
-                aria-label="Close role switcher"
+                aria-label="Close account switch modal"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-5">
-              {/* Username & Password Sign-In Form */}
+            <div className="p-4 sm:p-6 space-y-4">
+              {/* Username/Email & Password Sign-In Form */}
               <form
                 onSubmit={handleUsernameSignIn}
                 className="p-4 rounded-2xl bg-[#F6FAF8] border border-[#D5E5DE] space-y-3"
               >
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#192A24]">
                   <KeyRound className="w-4 h-4 text-[#236B50]" />
-                  <span>Sign In with Username &amp; Password</span>
+                  <span>Authenticate Target Staff Account</span>
                 </div>
 
                 {loginError && (
@@ -766,21 +772,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-2.5">
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#5A6F66]">@</span>
+                    <Mail className="w-4 h-4 text-[#5A6F66] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
+                      autoFocus
                       autoComplete="username"
                       value={loginUsername}
-                      onChange={(e) => setLoginUsername(e.target.value.replace(/^@+/, '').replace(/\s+/g, ''))}
-                      placeholder="Username"
-                      aria-label="Username"
-                      className="w-full min-h-[42px] pl-7 pr-3 py-2 rounded-xl border border-[#D5E5DE] bg-white text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
+                      onChange={(e) => setLoginUsername(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="Username or email (e.g. name@crystalplazahotel.com)"
+                      aria-label="Username or Email"
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl border border-[#D5E5DE] bg-white text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
                     />
                   </div>
                   <div className="relative">
+                    <KeyRound className="w-4 h-4 text-[#5A6F66] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type={showLoginPassword ? 'text' : 'password'}
                       required
@@ -789,7 +797,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="Password"
                       aria-label="Password"
-                      className="w-full min-h-[42px] pl-3 pr-9 py-2 rounded-xl border border-[#D5E5DE] bg-white text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
+                      className="w-full min-h-[42px] pl-9 pr-10 py-2 rounded-xl border border-[#D5E5DE] bg-white text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
                     />
                     <button
                       type="button"
@@ -802,74 +810,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleModalOpen(false);
+                      setMobileOpen(false);
+                      onSignOut();
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-full border border-[#D5E5DE] bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-800 text-[#3D5A4E] text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
                   <button
                     type="submit"
                     disabled={isSigningIn}
-                    className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-full bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                    className="min-h-[40px] px-5 py-2 rounded-full bg-[#236B50] hover:bg-[#1C5740] disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
                   >
                     {isSigningIn ? 'Signing In...' : 'Sign In'}
                   </button>
                 </div>
               </form>
 
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5A6F66]">
-                  Staff Directory (Quick Role Switch)
-                </div>
-                <div className="grid grid-cols-1 gap-2.5">
-                  {allUsers.map((user) => {
-                    const isSelected = user.id === currentUser.id;
-                    const isInactive = user.isActive === false;
-                    const initials = (user.name || 'Staff')
-                      .split(/\s+/)
-                      .filter(Boolean)
-                      .slice(0, 2)
-                      .map(part => part[0]?.toUpperCase() || '')
-                      .join('');
-                    const roleLabel = (user.customRoleName || user.role.replace('_', ' ')).toUpperCase();
-                    return (
-                      <button
-                        key={user.id}
-                        type="button"
-                        disabled={isInactive}
-                        onClick={() => {
-                          if (isInactive) return;
-                          onSwitchUser(user);
-                          setRoleModalOpen(false);
-                          setMobileOpen(false);
-                        }}
-                        className={`flex items-start space-x-3.5 p-3.5 min-h-[56px] rounded-2xl border text-left transition-all ${
-                          isInactive
-                            ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-                            : isSelected
-                            ? 'bg-[#EBF5F1] border-[#236B50] shadow-sm ring-1 ring-[#236B50] cursor-pointer'
-                            : 'bg-white border-[#E5EFEA] hover:bg-[#F9FCFA] hover:border-[#CADBD2] cursor-pointer'
-                        }`}
-                      >
-                        <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center font-extrabold text-xs border shadow-sm shrink-0 mt-0.5 ${getRoleBadgeColor(user.role)}`}
-                          aria-hidden="true"
-                        >
-                          {initials}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#192A24] text-sm truncate">
-                              {user.name}{isInactive ? ' (Inactive)' : ''}
-                            </span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${getRoleBadgeColor(user.role)}`}>
-                              {roleLabel}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[#52685F] font-medium truncate">
-                            <span className="font-mono font-bold text-[#236B50]">@{user.username}</span> · {user.title}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#FAFCFB] border border-[#E2ECE7] text-[11px] text-[#4C645A] leading-relaxed">
+                <Lock className="w-4 h-4 text-[#236B50] shrink-0 mt-0.5" />
+                <span>
+                  Currently signed in as <strong className="text-[#192A24]">{currentUser.name}</strong> ({formatHandle(currentUser.username)}). Password-free account switching is disabled so each staff member can only access their own workspace.
+                </span>
               </div>
             </div>
 

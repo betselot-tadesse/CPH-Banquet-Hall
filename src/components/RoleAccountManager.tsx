@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   UserPlus,
   ShieldPlus,
@@ -152,6 +152,10 @@ export const RoleAccountManager: React.FC<RoleAccountManagerProps> = ({
 }) => {
   const canManage = AppStorage.canManageRolesAndAccounts(currentUser);
   const [roles, setRoles] = useState<RoleDefinition[]>(() => AppStorage.getRoles());
+
+  useEffect(() => {
+    setRoles(AppStorage.getRoles());
+  }, [allUsers]);
   const [activeTab, setActiveTab] = useState<ManagerSubTab>('accounts');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
@@ -650,7 +654,9 @@ export const RoleAccountManager: React.FC<RoleAccountManagerProps> = ({
                             <td className="py-3 px-4">
                               <div className="font-semibold text-[#192A24]">{u.title}</div>
                               <div className="text-[11px] text-[#5A6F66] flex items-center gap-2">
-                                <span className="font-mono font-semibold text-[#236B50]">@{u.username}</span>
+                                <span className="font-mono font-semibold text-[#236B50]">
+                                  {u.username.includes('@') ? u.username : `@${u.username}`}
+                                </span>
                                 <span>·</span>
                                 <span>{u.hasPassword ? 'Password set' : 'Set password in Edit'}</span>
                               </div>
@@ -770,7 +776,7 @@ export const RoleAccountManager: React.FC<RoleAccountManagerProps> = ({
                             </div>
                             <div className="text-xs text-[#5A6F66] truncate">{u.title}</div>
                             <div className="text-[11px] text-[#236B50] font-mono font-semibold truncate">
-                              @{u.username} · {u.hasPassword ? 'Password set' : 'No password yet'}
+                              {u.username.includes('@') ? u.username : `@${u.username}`} · {u.hasPassword ? 'Password set' : 'No password yet'}
                             </div>
                           </div>
                         </div>
@@ -1079,23 +1085,20 @@ export const RoleAccountManager: React.FC<RoleAccountManagerProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-bold text-[#3D5A4E] uppercase tracking-wider">
-                    Username *
+                    Username or Email *
                   </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#5A6F66]">@</span>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
-                      maxLength={32}
-                      autoComplete="username"
-                      value={accountUsername}
-                      onChange={(e) => setAccountUsername(e.target.value.replace(/^@+/, '').replace(/\s+/g, ''))}
-                      placeholder="tariq.banquet"
-                      className="w-full min-h-[42px] pl-7 pr-3 py-2 rounded-xl border border-[#D5E5DE] text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
-                    />
-                  </div>
-                  <p className="text-[10px] text-[#5A6F66]">3–32 chars (letters, numbers, dots, underscores, hyphens)</p>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={80}
+                    autoComplete="username"
+                    value={accountUsername}
+                    onChange={(e) => setAccountUsername(e.target.value.replace(/\s+/g, ''))}
+                    placeholder="name@crystalplazahotel.com or chef"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#D5E5DE] text-xs font-semibold text-[#192A24] focus:outline-none focus:ring-2 focus:ring-[#236B50]"
+                  />
+                  <p className="text-[10px] text-[#5A6F66]">3–80 chars (email address or username)</p>
                 </div>
 
                 <div className="space-y-1">
@@ -1152,7 +1155,7 @@ export const RoleAccountManager: React.FC<RoleAccountManagerProps> = ({
                     onChange={(e) => setAccountIsActive(e.target.checked)}
                     className="w-4 h-4 accent-[#236B50]"
                   />
-                  <span className="text-xs font-bold text-[#192A24]">Account Active (Allowed in Switch Role)</span>
+                  <span className="text-xs font-bold text-[#192A24]">Account Active (Allowed to Sign In)</span>
                 </label>
               </div>
 

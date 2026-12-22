@@ -23,16 +23,37 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+export function getCurrentHostname(): string {
+  return typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : 'this domain';
+}
+
+export function getFirebaseAuthSettingsUrl(): string {
+  return `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+}
+
+export function isUnauthorizedDomainError(errorOrText: unknown): boolean {
+  const code =
+    typeof errorOrText === 'object' && errorOrText !== null && 'code' in errorOrText
+      ? String((errorOrText as { code?: unknown }).code || '')
+      : '';
+  const text = errorOrText instanceof Error ? errorOrText.message : String(errorOrText || '');
+  return (
+    code === 'auth/unauthorized-domain' ||
+    text.includes('auth/unauthorized-domain') ||
+    text.includes('not yet authorized in Firebase Auth')
+  );
+}
+
 export function formatFirebaseAuthError(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')
       : '';
   const message = error instanceof Error ? error.message : String(error || '');
-  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+  const host = getCurrentHostname();
 
-  if (code === 'auth/unauthorized-domain' || message.includes('auth/unauthorized-domain')) {
-    return `Domain "${host}" is not yet authorized in Firebase Auth. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or transfer your records right away using Export/Import Encrypted Workspace Backup.`;
+  if (isUnauthorizedDomainError(error)) {
+    return `Domain "${host}" is not authorized in Firebase Auth for project "${firebaseConfig.projectId}". Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or transfer records instantly using Export Snapshot & Merge Snapshot.`;
   }
   if (code === 'auth/popup-blocked' || message.includes('auth/popup-blocked')) {
     return 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.';

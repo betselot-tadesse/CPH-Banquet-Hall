@@ -810,7 +810,9 @@ app.get('/api/audit-logs', (req: Request, res: Response) => {
 });
 
 app.get('/api/users', (req: Request, res: Response) => {
-  res.json({ users: serverUsers });
+  res.json({
+    users: serverUsers.map(({ passwordHash: _ph, ...safeUser }) => safeUser),
+  });
 });
 
 // ============================================================================

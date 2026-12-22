@@ -18,6 +18,8 @@ import {
   Clock,
   AlertTriangle,
   Database,
+  ArrowRight,
+  Users,
 } from 'lucide-react';
 import { BookingEvent, UserProfile } from '../types';
 import { downloadElementAsPdf } from '../utils/pdfDownloader';
@@ -33,11 +35,12 @@ interface SystemPresentationPdfModalProps {
 const SLIDE_TITLES = [
   { id: 1, label: '01. Executive Overview' },
   { id: 2, label: '02. RBAC & Roles' },
-  { id: 3, label: '03. Party Lifecycle' },
-  { id: 4, label: '04. Booking & Pricing' },
-  { id: 5, label: '05. Culinary & GL' },
-  { id: 6, label: '06. Dashboards & CRM' },
-  { id: 7, label: '07. Docs & Security' },
+  { id: 3, label: '03. Role Ops Flow' },
+  { id: 4, label: '04. Party Lifecycle' },
+  { id: 5, label: '05. Booking & Pricing' },
+  { id: 6, label: '06. Culinary & GL' },
+  { id: 7, label: '07. Dashboards & CRM' },
+  { id: 8, label: '08. Docs & Security' },
 ];
 
 export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProps> = ({
@@ -122,7 +125,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                 System Presentation Deck &amp; Feature Guide
               </h2>
               <p className="text-[11px] text-[#5A6F66] font-medium truncate">
-                7 A4 Landscape Slides &middot; Complete Workflows, Formulas &amp; Role Controls
+                8 A4 Landscape Slides &middot; Role Operations Flow, Workflows, Formulas &amp; Reports
               </p>
             </div>
           </div>
@@ -219,7 +222,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   </h1>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 01 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 01 of 08</div>
                   <div className="text-[11px] text-[#5A6F66] tabular-nums">Prepared {generatedDate}</div>
                 </div>
               </div>
@@ -347,7 +350,7 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 02 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 02 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">Username &amp; Password Auth &middot; Custom RBAC</div>
                 </div>
               </div>
@@ -486,22 +489,223 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 3: END-TO-END PARTY LIFECYCLE & WORKFLOW
+              SLIDE 3: ROLE-BY-ROLE OPERATIONS FLOW (BOOKING TO REPORT)
           ================================================================ */}
           <section
             id="presentation-slide-3"
+            className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-6 sm:p-8 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-5"
+          >
+            <div className="space-y-3.5">
+              <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-3">
+                <div>
+                  <div className="text-[11px] font-bold text-[#236B50] flex items-center space-x-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>03. Role-by-Role Operational &amp; Reporting Process Flow</span>
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-[#192A24] tracking-tight">
+                    How Roles Execute Operations: From Booking Registration to Report Generation
+                  </h2>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-xs font-bold text-[#192A24]">Slide 03 of 08</div>
+                  <div className="text-[11px] text-[#5A6F66]">Booking &rarr; Execution &rarr; GL &rarr; Reports</div>
+                </div>
+              </div>
+
+              {/* 6-Step Visual Handoff Chain */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+                {[
+                  { num: 'Step 1', role: 'Marketing / F&B', title: 'Inquiry & Booking', note: 'Hall, menu, hours & advance' },
+                  { num: 'Step 2', role: 'F&B Supervisor', title: 'FP Sheet & 100% Pay', note: '0 AED balance unlocks BEO' },
+                  { num: 'Step 3', role: 'F&B Supervisor', title: 'Party Ended Gate', note: 'Food -> Chef | Hall -> Accts' },
+                  { num: 'Step 4', role: 'Executive Chef', title: 'Kitchen Stamp', note: 'Food Qty log (Food Only)' },
+                  { num: 'Step 5', role: 'Accounts Exec', title: 'FIFO & GL Lock', note: 'Pricing + 50 AED/hr + Lock' },
+                  { num: 'Step 6', role: 'Mktg / Accts / GM', title: 'Report Suite', note: 'Monthly, GL, YoY & Board Pack' },
+                ].map((s, idx) => (
+                  <div key={s.num} className="relative bg-[#F4F8F6] border border-[#DCE8E2] rounded-lg p-2.5 flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <span className="font-extrabold text-[#236B50]">{s.num}</span>
+                      {idx < 5 && <ArrowRight className="w-3 h-3 text-[#236B50] hidden lg:block" />}
+                    </div>
+                    <div className="font-extrabold text-[#192A24] mt-0.5 leading-tight">{s.title}</div>
+                    <div className="text-[10px] font-bold text-[#236B50]">{s.role}</div>
+                    <div className="text-[10px] text-[#5A6F66] leading-tight mt-0.5">{s.note}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Detailed Role Execution & Reporting Matrix */}
+              <div className="border border-[#D5E5DE] rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-[#236B50] text-white">
+                      <th className="py-1.5 px-2.5 font-bold w-[17%]">Stage &amp; Owner Role</th>
+                      <th className="py-1.5 px-2.5 font-bold w-[18%]">Trigger / Input</th>
+                      <th className="py-1.5 px-2.5 font-bold w-[31%]">Operational Actions Executed</th>
+                      <th className="py-1.5 px-2.5 font-bold w-[17%]">Handoff / Gate</th>
+                      <th className="py-1.5 px-2.5 font-bold w-[17%]">Reports Generated</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2ECE7]">
+                    <tr className="bg-white">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">01. Booking Capture</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">Marketing / F&amp;B Sup</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Meta Ad, WhatsApp, or walk-in banquet inquiry
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Converts CRM lead or registers booking; checks 1-party-per-date conflict, hall limit (Big &le;150, Suite &le;50), hours ({HALL_FIXED_COST_PER_HOUR} AED/hr basis), menu/hall-only mode &amp; Advance Payment.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Issues Booking ID; enters F&amp;B Pre-Party queue.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        CRM Conversion &amp; Advance Payment Receipt
+                      </td>
+                    </tr>
+
+                    <tr className="bg-[#FAFDFB]">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">02. Prep &amp; Settlement</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">F&amp;B Supervisor</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Booked event + 5-Day &amp; 48h Alerts
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Prints Function Prospectus (FP Sheet) for Guest &amp; Supervisor sign-off; collects final balance via Cash/Card/Bank/Cheque prior to party start.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        <strong>0.00 AED</strong> balance unlocks Official 2-Page BEO.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        FP Sheet, Paid Tax Invoice &amp; 2-Page BEO
+                      </td>
+                    </tr>
+
+                    <tr className="bg-white">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">03. Execution &amp; Close</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">F&amp;B Supervisor</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Event date arrives (<code className="font-mono">date &le; today</code>)
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Executes banquet service; clicks <strong>Confirm Party Ended</strong> (locks cancellation controls). Branches automatically by service mode.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Food &rarr; <strong>Chef</strong>;<br />Hall Only &rarr; <strong>Accounts</strong>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        Party Completion &amp; Hall Utilization Record
+                      </td>
+                    </tr>
+
+                    <tr className="bg-[#FAFDFB]">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">04. Kitchen Costing</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">Executive Chef (Food)</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Catered event in Chef Queue (price-blind)
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Views menu &amp; guests only; logs actual ingredients used (Party Batch or Item-by-Item), deducts inventory, flags &gt;10% variance &amp; issues Digital Stamp.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Weights lock immutably; moves to Accounts Queue.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        Chef Voucher (<code className="font-mono">CPH-CHEF-STAMP</code>) &amp; Variance Log
+                      </td>
+                    </tr>
+
+                    <tr className="bg-white">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">05. FIFO &amp; GL Lock</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">Accounts Executive</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Chef Stamp or Hall-Only direct route
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Matches Excel/OCR/Catalog prices to Chef weights (or confirms Hall Only) + calculates <strong>Hours &times; {HALL_FIXED_COST_PER_HOUR} AED</strong> + Other Costs; posts 3-part GL.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Record locks; requires <strong>GM Unlock</strong> to edit.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        GL Posting Report (<code className="font-mono">CPH-GL-POST</code> CSV/PDF)
+                      </td>
+                    </tr>
+
+                    <tr className="bg-[#FAFDFB]">
+                      <td className="py-1.5 px-2.5 align-top">
+                        <div className="font-extrabold text-[#192A24]">06. Reports &amp; Audit</div>
+                        <div className="text-[10px] font-bold text-[#236B50]">Mktg &middot; Accts &middot; GM</div>
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Posted events, Meta spend &amp; month close
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#192A24]">
+                        Marketing submits completed-month Meta &amp; historical reports; Accounts reviews Monthly/YoY P&amp;L; GM audits Pending Role Tracker, Receivables &amp; Audit Log.
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top text-[#3D5A4E]">
+                        Board &amp; Dept PDF Sign-Off Archive
+                      </td>
+                      <td className="py-1.5 px-2.5 align-top font-semibold text-[#192A24]">
+                        Monthly Meta, Historical, YoY &amp; <strong>GM Board Pack PDF</strong>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Dual Routing & Report Ownership Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                <div className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-xl px-3.5 py-2.5">
+                  <span className="font-extrabold text-[#192A24]">Dual Operational Paths: </span>
+                  <span className="text-[#3D5A4E]">
+                    <strong>With Food:</strong> Booking &rarr; F&amp;B &rarr; Chef &rarr; Accounts &rarr; Reports &nbsp;|&nbsp; <strong>Hall Only:</strong> Booking &rarr; F&amp;B &rarr; Accounts Direct &rarr; Reports
+                  </span>
+                </div>
+                <div className="bg-[#F4F8F6] border border-[#DCE8E2] rounded-xl px-3.5 py-2.5">
+                  <span className="font-extrabold text-[#192A24]">Report Ownership: </span>
+                  <span className="text-[#3D5A4E]">
+                    <strong>Marketing:</strong> Monthly Meta &amp; Historical Audit &middot; <strong>Accounts:</strong> GL, Invoices &amp; YoY Finance &middot; <strong>GM:</strong> Pending Tracker &amp; Board Pack PDF
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 mt-3 border-t border-[#E2ECE7] flex items-center justify-between text-[11px] text-[#5A6F66]">
+              <span>Crystal Plaza Banquets &middot; Role Operations Process &amp; Handover Architecture</span>
+              <span>Zero-Gap Traceability from Initial Inquiry to Executive Reporting</span>
+            </div>
+          </section>
+
+          <div className="page-break" />
+
+          {/* ================================================================
+              SLIDE 4: END-TO-END PARTY LIFECYCLE & WORKFLOW
+          ================================================================ */}
+          <section
+            id="presentation-slide-4"
             className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-5">
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold text-[#236B50]">03. End-to-End Operational Workflow</div>
+                  <div className="text-[11px] font-bold text-[#236B50]">04. End-to-End Operational Lifecycle</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
-                    How a Banquet Moves From Inquiry to Final GL Settlement
+                    8 Automated Stage Gates: Inquiry to GL Settlement &amp; Reporting
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 03 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 04 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">8 Automated Stage Gates</div>
                 </div>
               </div>
@@ -553,9 +757,9 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
                   },
                   {
                     step: 'Stage 08',
-                    owner: 'Accounts & GM',
-                    title: 'FIFO Costing & GL Lock',
-                    desc: 'Accounts posts the GL Voucher (Food Costing or Hall Only + 50 AED/hr Hall Fixed Cost + Other Costs if any) and locks the record under GM unlock control.',
+                    owner: 'Accounts · Mktg · GM',
+                    title: 'GL Lock & Report Generation',
+                    desc: 'Accounts posts the 3-part GL Voucher and locks the event; metrics flow immediately into Monthly Meta/Financial Reports, Historical Ledgers & the GM Board Pack PDF.',
                   },
                 ].map((stage) => (
                   <div
@@ -617,22 +821,22 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 4: BOOKING ENGINE, PRICING RULES & GUARDRAILS
+              SLIDE 5: BOOKING ENGINE, PRICING RULES & GUARDRAILS
           ================================================================ */}
           <section
-            id="presentation-slide-4"
+            id="presentation-slide-5"
             className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-5">
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold text-[#236B50]">04. Commercial &amp; Scheduling Engine</div>
+                  <div className="text-[11px] font-bold text-[#236B50]">05. Commercial &amp; Scheduling Engine</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
                     Booking Rules, Hall Hours Costing &amp; Pricing Modes
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 04 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 05 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">2 Service Modes &middot; 50 AED/hr Facility Cost</div>
                 </div>
               </div>
@@ -728,22 +932,22 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 5: CULINARY COSTING, INVENTORY & GL ACCOUNTING
+              SLIDE 6: CULINARY COSTING, INVENTORY & GL ACCOUNTING
           ================================================================ */}
           <section
-            id="presentation-slide-5"
+            id="presentation-slide-6"
             className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-5">
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold text-[#236B50]">05. Kitchen Operations &amp; Financial Accounting</div>
+                  <div className="text-[11px] font-bold text-[#236B50]">06. Kitchen Operations &amp; Financial Accounting</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
                     Culinary Costing, FIFO Price Matching &amp; General Ledger Posting
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 05 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 06 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">Chef &rarr; Accounts &rarr; GL Voucher</div>
                 </div>
               </div>
@@ -845,22 +1049,22 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 6: DASHBOARDS, ALERTS, MARKETING CRM & GM PENDING TRACKER
+              SLIDE 7: DASHBOARDS, ALERTS, MARKETING CRM & GM PENDING TRACKER
           ================================================================ */}
           <section
-            id="presentation-slide-6"
+            id="presentation-slide-7"
             className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-5">
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold text-[#236B50]">06. Executive Visibility, Alerts &amp; Growth Engine</div>
+                  <div className="text-[11px] font-bold text-[#236B50]">07. Executive Visibility, Alerts &amp; Growth Engine</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
                     Real-Time Dashboards, Proactive Reminders, CRM &amp; GM Pending Tracker
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 06 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 07 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">Operations Oversight &amp; Marketing Attribution</div>
                 </div>
               </div>
@@ -929,22 +1133,22 @@ export const SystemPresentationPdfModal: React.FC<SystemPresentationPdfModalProp
           <div className="page-break" />
 
           {/* ================================================================
-              SLIDE 7: DOCUMENTS SUITE, ANALYTICS & SECURITY VAULT
+              SLIDE 8: DOCUMENTS SUITE, ANALYTICS & SECURITY VAULT
           ================================================================ */}
           <section
-            id="presentation-slide-7"
+            id="presentation-slide-8"
             className="presentation-slide-page a4-document-page bg-white rounded-2xl border border-[#D5E5DE] shadow-lg overflow-hidden p-7 sm:p-9 flex flex-col justify-between min-h-[680px] print:rounded-none print:border-0 print:shadow-none print:p-6"
           >
             <div className="space-y-5">
               <div className="flex items-start justify-between border-b border-[#E2ECE7] pb-4">
                 <div>
-                  <div className="text-[11px] font-bold text-[#236B50]">07. Output Documents, Financial Reports &amp; Resilience</div>
+                  <div className="text-[11px] font-bold text-[#236B50]">08. Output Documents, Financial Reports &amp; Resilience</div>
                   <h2 className="text-2xl font-extrabold text-[#192A24] tracking-tight">
                     Printable Document Suite, Executive Ledgers &amp; Encrypted Vault
                   </h2>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-xs font-bold text-[#192A24]">Slide 07 of 07</div>
+                  <div className="text-xs font-bold text-[#192A24]">Slide 08 of 08</div>
                   <div className="text-[11px] text-[#5A6F66]">A4 Print &amp; PDF Ready</div>
                 </div>
               </div>
